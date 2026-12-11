@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><link rel="stylesheet" data-doop-webfonts href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,200..800;1,200..800&amp;family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&amp;display=swap">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>02 · 新增与编辑配置 (4核心字段)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 1200px;
+      height: 780px;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      background: var(--color-ground);
+      color: var(--color-ink);
+      -webkit-font-smoothing: antialiased;
+    }
+    .mac-window {
+      width: 1200px;
+      height: 780px;
+      display: flex;
+      flex-direction: column;
+      background: var(--color-ground);
+    }
+    .titlebar {
+      height: 52px;
+      padding: 0 20px;
+      background: var(--color-surface);
+      border-bottom: 1px solid var(--color-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .tb-left {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .traffic {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: var(--radius-pill);
+    }
+    .crumb {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-left: 12px;
+      border-left: 1px solid var(--color-border);
+      font-size: var(--text-sm);
+    }
+    .crumb-back {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--color-ink-secondary);
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .crumb-sep { color: var(--color-ink-muted); }
+    .crumb-cur { color: var(--color-ink); font-weight: 700; }
+    .tb-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .body-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 370px;
+      gap: 20px;
+      padding: 22px 28px 18px;
+      min-height: 0;
+    }
+    .form-col {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-height: 0;
+    }
+    .form-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--color-border);
+    }
+    .form-title {
+      font-size: var(--text-lg);
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+    .form-sub {
+      font-size: var(--text-xs);
+      color: var(--color-ink-muted);
+      margin-top: 2px;
+    }
+    .field-block {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .field-row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: var(--text-sm);
+      font-weight: 700;
+      color: var(--color-ink);
+    }
+    .step-num {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--color-accent);
+      background: var(--color-accent-soft);
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    .label-hint {
+      font-size: var(--text-xs);
+      color: var(--color-ink-muted);
+    }
+    .input {
+      width: 100%;
+      height: 38px;
+      padding: 0 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--color-border-strong);
+      background: var(--color-surface);
+      font-family: var(--font-sans);
+      font-size: var(--text-base);
+      color: var(--color-ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .input.mono {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      letter-spacing: -0.01em;
+    }
+    .input.focused {
+      border-color: var(--color-accent);
+      box-shadow: 0 0 0 3px rgba(26, 86, 219, 0.12);
+    }
+    .toggle-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--color-ink-secondary);
+    }
+    .switch {
+      width: 36px;
+      height: 20px;
+      border-radius: var(--radius-pill);
+      background: var(--color-accent);
+      padding: 2px;
+      display: flex;
+      justify-content: flex-end;
+    }
+    .switch-knob {
+      width: 16px;
+      height: 16px;
+      border-radius: var(--radius-pill);
+      background: var(--color-surface);
+    }
+    .ip-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ip-row {
+      display: grid;
+      grid-template-columns: 28px 1fr 122px 28px;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--color-ground);
+      border: 1px solid var(--color-border);
+    }
+    .ip-drag {
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      font-weight: 700;
+      color: var(--color-ink-muted);
+      text-align: center;
+    }
+    .ip-val {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+    }
+    .ip-proto { color: var(--color-ink-muted); }
+    .ip-host { color: var(--color-ink); font-weight: 600; }
+    .ip-tag {
+      font-size: var(--text-xs);
+      color: var(--color-ink-secondary);
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: 5px;
+      padding: 3px 8px;
+      text-align: center;
+    }
+    .ip-del {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--color-ink-muted);
+    }
+    .ip-add-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 2px;
+    }
+    .add-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--color-accent);
+      background: var(--color-accent-soft);
+      padding: 6px 12px;
+      border-radius: var(--radius-xs);
+    }
+    .spki-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 2px;
+    }
+    .spki-note {
+      font-size: var(--text-xs);
+      color: var(--color-warn);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .form-footer {
+      margin-top: auto;
+      padding-top: 14px;
+      border-top: 1px solid var(--color-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .footer-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .aside-col {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-height: 0;
+    }
+    .guide-card {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .gc-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .gc-title {
+      font-size: var(--text-base);
+      font-weight: 700;
+    }
+    .gc-desc {
+      font-size: var(--text-sm);
+      line-height: 1.55;
+      color: var(--color-ink-secondary);
+    }
+    .cmd-box {
+      background: var(--color-dark-surface);
+      color: var(--color-dark-ink);
+      border-radius: var(--radius-md);
+      padding: 12px 12px;
+      font-family: var(--font-mono);
+      font-size: 9.8px;
+      line-height: 1.75;
+      white-space: nowrap;
+    }
+    .cmd-prompt { color: #34D399; user-select: none; }
+    .cmd-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .check-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .check-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: var(--text-sm);
+      line-height: 1.45;
+      color: var(--color-ink-secondary);
+    }
+    .check-ic {
+      width: 20px;
+      height: 20px;
+      border-radius: var(--radius-pill);
+      background: var(--color-verified-soft);
+      color: var(--color-verified);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+    .check-strong {
+      color: var(--color-ink);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="mac-window">
+    <header class="titlebar">
+      <div class="tb-left">
+        <div class="traffic" aria-hidden="true">
+          <span class="dot" style="background:#FF5F57;"></span>
+          <span class="dot" style="background:#FEBC2E;"></span>
+          <span class="dot" style="background:#28C840;"></span>
+        </div>
+        <div class="crumb">
+          <a class="crumb-back" href="#">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            设备列表
+          </a>
+          <span class="crumb-sep">/</span>
+          <span class="crumb-cur">编辑设备 · ZTE U30 Air (64GB)</span>
+        </div>
+      </div>
+      <div class="tb-right">
+        <doop-use component="Badge" id="rcha7i" label="公钥格式有效 · SHA-256"></doop-use>
+      </div>
+    </header>
+
+    <div class="body-grid">
+      <section class="form-col">
+        <div class="form-head">
+          <div>
+            <h1 class="form-title">设备连接配置</h1>
+            <p class="form-sub">4 项核心字段 · 密码存系统钥匙串，配置写私有目录 devices.json (0600)</p>
+          </div>
+          <div class="toggle-pill">
+            <span>设为启动默认主力</span>
+            <span class="switch" aria-hidden="true"><span class="switch-knob"></span></span>
+          </div>
+        </div>
+
+        <div class="field-block">
+          <div class="label-row">
+            <span class="label">设备名称</span>
+            <span class="label-hint">显示在设备列表与 Layer 2 顶部切换胶囊</span>
+          </div>
+          <div class="input">
+            <span>ZTE U30 Air (64GB)</span>
+            <span style="font-size:11px; color:var(--color-ink-muted); font-family:var(--font-mono);">id: u30-air-64g</span>
+          </div>
+        </div>
+
+        <div class="field-block">
+          <div class="label-row">
+            <span class="label"><span class="step-num">字段 1</span>有序 IPv4 入口列表</span>
+            <span class="label-hint">自动补全 https:// 与 :443 · 并发探活按顺序优先命中</span>
+          </div>
+          <div class="ip-list">
+            <div class="ip-row">
+              <span class="ip-drag">#1</span>
+              <div class="ip-val"><span class="ip-proto">https://</span><span class="ip-host">192.168.78.1</span><span class="ip-proto">:443</span></div>
+              <span class="ip-tag">USB / Wi-Fi 直连</span>
+              <span class="ip-del" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span>
+            </div>
+            <div class="ip-row">
+              <span class="ip-drag">#2</span>
+              <div class="ip-val"><span class="ip-proto">https://</span><span class="ip-host">100.64.0.10</span><span class="ip-proto">:443</span></div>
+              <span class="ip-tag">Tailscale 组网</span>
+              <span class="ip-del" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span>
+            </div>
+            <div class="ip-row">
+              <span class="ip-drag">#3</span>
+              <div class="ip-val"><span class="ip-proto">https://</span><span class="ip-host">10.10.0.10</span><span class="ip-proto">:443</span></div>
+              <span class="ip-tag">EasyTier 备份</span>
+              <span class="ip-del" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span>
+            </div>
+          </div>
+          <div class="ip-add-row">
+            <span class="add-link">+ 添加备用 IPv4 地址</span>
+            <span class="label-hint">上下拖拽可调整优先级，v1 仅放行显式 IPv4</span>
+          </div>
+        </div>
+
+        <div class="field-row-2">
+          <div class="field-block">
+            <div class="label-row">
+              <span class="label"><span class="step-num">字段 2</span>用户名</span>
+            </div>
+            <div class="input mono">root</div>
+          </div>
+          <div class="field-block">
+            <div class="label-row">
+              <span class="label"><span class="step-num">字段 3</span>登录密码</span>
+              <doop-use component="Badge" id="2sck23" label="已存 Keychain"></doop-use>
+            </div>
+            <div class="input">
+              <span style="letter-spacing:0.18em; font-weight:700;">••••••••••••</span>
+              <span style="font-size:12px; color:var(--color-accent); font-weight:600;">显示</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="field-block">
+          <div class="label-row">
+            <span class="label"><span class="step-num">字段 4</span>服务器公钥指纹 (SPKI SHA-256)</span>
+            <span class="label-hint">Base64 编码 · 唯一绑定此设备</span>
+          </div>
+          <div class="input mono focused">
+            <span>9YzaWtik5z352SjD20NjATWM8L/1gGI2pquVAfx/K1I=</span>
+          </div>
+          <div class="spki-actions">
+            <span class="spki-note">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              仅在 USB 直连或通过 SSH 核对一致后再保存，防止首次绑定误信冒牌网关
+            </span>
+            <doop-use component="Button" id="dciri3" label="从当前网络读取指纹" size="sm" tone="secondary"></doop-use>
+          </div>
+        </div>
+
+        <div class="form-footer">
+          <doop-use component="Button" id="6bczxv" label="删除此设备" size="sm" tone="danger"></doop-use>
+          <div class="footer-right">
+            <doop-use component="Button" id="830zqq" label="取消" tone="ghost"></doop-use>
+            <doop-use component="Button" id="wh81dp" label="保存并验真连接"></doop-use>
+          </div>
+        </div>
+      </section>
+
+      <aside class="aside-col">
+        <div class="guide-card">
+          <div class="gc-head">
+            <span class="gc-title">带外获取真实公钥指纹</span>
+            <doop-use component="Badge" id="ol0o3q" label="推荐 · SSH" tone="neutral"></doop-use>
+          </div>
+          <p class="gc-desc">通过已信任的 SSH 或 USB 控制台登录随身 WiFi，直接计算 uHTTPd 叶证书的 SPKI SHA-256 指纹：</p>
+          <div class="cmd-box"><span class="cmd-prompt">$ </span>openssl x509 -in /etc/uhttpd.crt -pubkey -noout \<br/>  | openssl pkey -pubin -outform der \<br/>  | openssl dgst -sha256 -binary \<br/>  | openssl enc -base64</div>
+          <div class="cmd-foot">
+            <span style="font-size:11.5px; color:var(--color-ink-muted);">复用私钥续签证书时指纹不变</span>
+            <doop-use component="Button" id="ha367d" label="复制命令" size="sm" tone="secondary"></doop-use>
+          </div>
+        </div>
+
+        <div class="guide-card" style="flex:1;">
+          <div class="gc-head">
+            <span class="gc-title">防钓鱼与隔离保证</span>
+            <doop-use component="Badge" id="3put3b" label="v1.0 基线"></doop-use>
+          </div>
+          <div class="check-list">
+            <div class="check-item">
+              <span class="check-ic" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg></span>
+              <span><span class="check-strong">强校验叶证书公钥</span>：所有探活与登录均经 Go 统一验真通道，陌生网络同名 IP 自动跳过，密码零外发。</span>
+            </div>
+            <div class="check-item">
+              <span class="check-ic" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg></span>
+              <span><span class="check-strong">证书过期不锁死</span>：只要 SPKI 公钥匹配，证书过期仅顶部温和提示，仍可正常进入后台续签。</span>
+            </div>
+            <div class="check-item">
+              <span class="check-ic" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg></span>
+              <span><span class="check-strong">禁止重复指纹绑定</span>：同一 SPKI 不允许注册为两台不同设备，避免切换时误连克隆镜像。</span>
+            </div>
+            <div class="check-item">
+              <span class="check-ic" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg></span>
+              <span><span class="check-strong">密码单次失败即停</span>：密码改动后不会死循环撞库，立即回退到设备列表并高亮报错。</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</body>
+</html>

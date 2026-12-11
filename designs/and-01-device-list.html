@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><link rel="stylesheet" data-doop-webfonts href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,200..800;1,200..800&amp;family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&amp;display=swap">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>01 · 设备列表 (Android 竖屏)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 540px;
+      height: 920px;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      background: var(--color-ground);
+      color: var(--color-ink);
+      -webkit-font-smoothing: antialiased;
+    }
+    .tablet {
+      width: 540px;
+      height: 920px;
+      display: flex;
+      flex-direction: column;
+      background: var(--color-ground);
+    }
+    .sys-status {
+      height: 30px;
+      padding: 0 18px;
+      background: var(--color-surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--color-ink-secondary);
+      flex-shrink: 0;
+    }
+    .sys-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .appbar {
+      height: 58px;
+      padding: 0 18px;
+      background: var(--color-surface);
+      border-bottom: 1px solid var(--color-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: var(--radius-sm);
+      background: var(--color-dark-surface);
+      color: var(--color-dark-ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .brand-title {
+      font-size: var(--text-md);
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .brand-sub {
+      font-size: var(--text-xs);
+      color: var(--color-ink-muted);
+      font-family: var(--font-mono);
+    }
+    .content {
+      flex: 1;
+      padding: 16px 18px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-height: 0;
+    }
+    .trust-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      font-size: var(--text-xs);
+      color: var(--color-ink-secondary);
+    }
+    .ts-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      color: var(--color-verified);
+    }
+    .section-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 2px;
+    }
+    .section-label {
+      font-size: var(--text-sm);
+      font-weight: 700;
+      color: var(--color-ink-secondary);
+    }
+    .section-meta {
+      font-size: var(--text-xs);
+      color: var(--color-ink-muted);
+    }
+    .cards {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .gesture-bar {
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      background: var(--color-ground);
+    }
+    .gesture-pill {
+      width: 118px;
+      height: 4px;
+      border-radius: var(--radius-pill);
+      background: var(--color-border-strong);
+    }
+  </style>
+</head>
+<body>
+  <div class="tablet">
+    <div class="sys-status">
+      <span>23:15</span>
+      <div class="sys-right">
+        <span>5G SA</span>
+        <span>Tailscale</span>
+        <span>84%</span>
+      </div>
+    </div>
+
+    <header class="appbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+        </div>
+        <div>
+          <div class="brand-title">LuCI Shell</div>
+          <div class="brand-sub">OPPO Pad Mini · Android</div>
+        </div>
+      </div>
+      <doop-use component="Button" id="00e4l6" label="+ 添加设备" size="sm"></doop-use>
+    </header>
+
+    <main class="content">
+      <div class="trust-strip">
+        <span class="ts-left">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          Android Keystore AES-GCM
+        </span>
+        <span style="font-family:var(--font-mono);">SPKI 校验 · 127.0.0.1:0</span>
+      </div>
+
+      <div class="section-row">
+        <span class="section-label">已绑定设备 (3)</span>
+        <span class="section-meta">点击卡片或按钮并发探活直进</span>
+      </div>
+
+      <section class="cards">
+        <doop-use component="DeviceCard" id="nwyxzb" meta="OpenWrt 25.12.6 · root · 上次 2 分钟前" spki="9YzaWtik…/K1I="><template slot="actions">
+            <doop-use component="cltj2o4lym" id="jambfw" label="编辑" size="sm" tone="ghost"></doop-use>
+            <doop-use component="cltj2o4lym" id="f7gu1u" label="进入面板" size="sm" tone="primary"></doop-use>
+          </template><template slot="endpoints">
+            <doop-use component="c4puh25s5r" id="huxiro" address="192.168.78.1" note="Wi-Fi" rank="#1" state="idle"></doop-use>
+            <doop-use component="c4puh25s5r" id="is303u" address="100.64.0.10" note="Tailscale" rank="#2" state="verified"></doop-use>
+            <doop-use component="c4puh25s5r" id="ufj197" address="10.10.0.10" note="EasyTier" rank="#3" state="idle"></doop-use>
+          </template><template slot="badges">
+            <doop-use component="cp1o1moa7v" id="1spky0" label="默认主力" tone="accent"></doop-use>
+            <doop-use component="cp1o1moa7v" id="g6uc73" label="26 ms" tone="verified"></doop-use>
+          </template></doop-use>
+
+        <doop-use component="DeviceCard" id="8ds0wt" meta="OpenWrt 24.10.1 · root · 昨天 21:40" name="Home AX6000 · 主路由" spki="9mK8vQ2r…kH3A=" state="idle"><template slot="actions">
+            <doop-use component="cltj2o4lym" id="n69x4r" label="编辑" size="sm" tone="ghost"></doop-use>
+            <doop-use component="cltj2o4lym" id="7z60sh" label="进入面板" size="sm" tone="secondary"></doop-use>
+          </template><template slot="endpoints">
+            <doop-use component="c4puh25s5r" id="t6s43m" address="192.168.10.1" note="局域网" rank="#1" state="idle"></doop-use>
+            <doop-use component="c4puh25s5r" id="d7tofn" address="100.82.14.12" note="Tailscale" rank="#2" state="idle"></doop-use>
+          </template><template slot="badges">
+            <doop-use component="cp1o1moa7v" id="upyaey" label="SPKI 已固定" tone="verified"></doop-use>
+          </template></doop-use>
+
+        <doop-use component="DeviceCard" id="9jzdgf" meta="OpenWrt 24.10.0 · root · 11 天前" name="GL-MT3000 · 差旅备用" spki="cR7tW5yB…x9E2=" state="idle"><template slot="actions">
+            <doop-use component="cltj2o4lym" id="m7qsh2" label="编辑" size="sm" tone="ghost"></doop-use>
+            <doop-use component="cltj2o4lym" id="vsnz4b" label="进入面板" size="sm" tone="secondary"></doop-use>
+          </template><template slot="endpoints">
+            <doop-use component="c4puh25s5r" id="fdj9a8" address="192.168.8.1" note="网关" rank="#1" state="idle"></doop-use>
+            <doop-use component="c4puh25s5r" id="koh4eh" address="100.91.42.7" note="Tailscale" rank="#2" state="idle"></doop-use>
+          </template><template slot="badges">
+            <doop-use component="cp1o1moa7v" id="7fzl57" label="未探测" tone="neutral"></doop-use>
+          </template></doop-use>
+      </section>
+    </main>
+
+    <div class="gesture-bar" aria-hidden="true">
+      <div class="gesture-pill"></div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><link rel="stylesheet" data-doop-webfonts href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,200..800;1,200..800&amp;family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&amp;display=swap">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>03 · Layer 2 LuCI 壳与证书过期提示 (Android 横屏)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 960px;
+      height: 600px;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      background: var(--color-surface);
+      color: var(--color-ink);
+      -webkit-font-smoothing: antialiased;
+    }
+    .tablet-land {
+      width: 960px;
+      height: 600px;
+      display: flex;
+      flex-direction: column;
+      background: var(--color-surface);
+    }
+    .sys-status {
+      height: 24px;
+      padding: 0 16px;
+      background: var(--color-surface-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--color-ink-secondary);
+      flex-shrink: 0;
+    }
+    .sys-right { display: flex; align-items: center; gap: 10px; }
+    .native-bar {
+      height: 36px;
+      padding: 0 12px;
+      background: var(--color-surface-subtle);
+      border-bottom: 1px solid var(--color-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      position: relative;
+    }
+    .nb-left { display: flex; align-items: center; gap: 8px; }
+    .nb-btn {
+      height: 26px;
+      padding: 0 9px;
+      border-radius: var(--radius-xs);
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--color-ink-secondary);
+    }
+    .nb-center {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+    .nb-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    /* Friendly soft cert-expiry strip from Spec §3.1 */
+    .cert-strip {
+      padding: 7px 14px;
+      background: var(--color-warn-soft);
+      border-bottom: 1px solid #F2D09E;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .cs-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--color-warn);
+      font-weight: 600;
+    }
+    .cs-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .cs-link {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--color-warn);
+      background: var(--color-surface);
+      border: 1px solid #F2D09E;
+      padding: 3px 9px;
+      border-radius: var(--radius-xs);
+    }
+    .cs-dismiss {
+      font-size: 11.5px;
+      color: var(--color-ink-secondary);
+      padding: 3px 6px;
+    }
+    /* Embedded LuCI Tailscale Community Plugin View */
+    .webview {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 184px 1fr;
+      background: var(--color-ground);
+      min-height: 0;
+    }
+    .luci-side {
+      background: var(--color-surface);
+      border-right: 1px solid var(--color-border);
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .luci-head {
+      font-size: 14px;
+      font-weight: 800;
+      padding: 4px 8px 10px;
+      border-bottom: 1px solid var(--color-border);
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .lnav {
+      padding: 7px 10px;
+      border-radius: var(--radius-xs);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--color-ink-secondary);
+    }
+    .lnav.active {
+      background: var(--color-accent-soft);
+      color: var(--color-accent);
+    }
+    .luci-body {
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 0;
+    }
+    .lb-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .lb-h1 { font-size: 17px; font-weight: 700; }
+    .ts-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .ts-box {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+    }
+    .ts-k { font-size: 11px; color: var(--color-ink-muted); }
+    .ts-v { font-family: var(--font-mono); font-size: 14.5px; font-weight: 700; margin-top: 4px; }
+    .ts-s { font-size: 11px; color: var(--color-verified); margin-top: 3px; font-weight: 600; }
+    .peers-card {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+    }
+    .pc-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--color-border);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .peer-row {
+      display: grid;
+      grid-template-columns: 165px 130px 1fr 78px;
+      align-items: center;
+      font-size: 12px;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--color-surface-subtle);
+    }
+    .peer-row:last-child { border-bottom: none; }
+    .pr-name { font-weight: 600; }
+    .pr-ip { font-family: var(--font-mono); color: var(--color-ink-secondary); font-size: 11.5px; }
+    .pr-path { color: var(--color-verified); font-weight: 600; font-size: 11.5px; }
+    .pr-rtt { font-family: var(--font-mono); text-align: right; color: var(--color-ink-secondary); }
+    .bottom-gesture {
+      height: 22px;
+      background: var(--color-surface);
+      border-top: 1px solid var(--color-border);
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: var(--color-ink-muted);
+      flex-shrink: 0;
+    }
+    .gp { width: 120px; height: 4px; border-radius: var(--radius-pill); background: var(--color-border-strong); }
+  </style>
+</head>
+<body>
+  <div class="tablet-land">
+    <div class="sys-status">
+      <span>23:18 · OPPO Pad Mini</span>
+      <div class="sys-right">
+        <span>5G SA</span>
+        <span>Tailscale Direct</span>
+        <span>83%</span>
+      </div>
+    </div>
+
+    <header class="native-bar">
+      <div class="nb-left">
+        <span class="nb-btn">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"/></svg>
+          设备列表
+        </span>
+      </div>
+
+      <div class="nb-center">
+        <doop-use component="TopCapsule" id="e7n2ab" tone="warn"></doop-use>
+      </div>
+
+      <div class="nb-right">
+        <span class="nb-btn">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><polyline points="21 3 21 8 16 8"/></svg>
+          刷新
+        </span>
+      </div>
+    </header>
+
+    <div class="cert-strip">
+      <span class="cs-left">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        路由器证书已过期（但 SPKI 公钥指纹仍匹配），当前可安全操作，建议择机通过 SSH 续签
+      </span>
+      <div class="cs-actions">
+        <span class="cs-link">查看续签命令</span>
+        <span class="cs-dismiss">忽略</span>
+      </div>
+    </div>
+
+    <div class="webview">
+      <aside class="luci-side">
+        <div class="luci-head">
+          <span>OpenWrt</span>
+          <doop-use component="Badge" id="rzbshj" label="Aurora" tone="neutral"></doop-use>
+        </div>
+        <div class="lnav">状态 · 概览</div>
+        <div class="lnav">随身 WiFi (MU300)</div>
+        <div class="lnav">电池充电曲线</div>
+        <div class="lnav active">服务 · Tailscale</div>
+        <div class="lnav">服务 · EasyTier</div>
+        <div class="lnav">网络 · 接口</div>
+        <div class="lnav">系统 · 管理权</div>
+      </aside>
+
+      <main class="luci-body">
+        <div class="lb-top">
+          <h2 class="lb-h1">Tailscale · zte-u30air</h2>
+          <doop-use component="Badge" id="4wwn6l" label="已放行外部 DERP 静态资源 · 外链交系统浏览器"></doop-use>
+        </div>
+
+        <div class="ts-grid">
+          <div class="ts-box">
+            <div class="ts-k">本机 Tailscale IPv4</div>
+            <div class="ts-v">100.64.0.10</div>
+            <div class="ts-s">tailscale 1.106.4-1 运行中</div>
+          </div>
+          <div class="ts-box">
+            <div class="ts-k">NAT 穿透模式</div>
+            <div class="ts-v">IPv6 UDP P2P</div>
+            <div class="ts-s">直连无中继 · DERP 备用</div>
+          </div>
+          <div class="ts-box">
+            <div class="ts-k">本地会话桥</div>
+            <div class="ts-v">127.0.0.1:41839</div>
+            <div class="ts-s">/__bootstrap 一次性兑换完成</div>
+          </div>
+        </div>
+
+        <section class="peers-card">
+          <div class="pc-head">
+            <span>活跃组网节点（实测直连）</span>
+            <span style="font-size:11px; font-weight:500; color:var(--color-ink-muted);">login.tailscale.com 外链自动唤起系统浏览器</span>
+          </div>
+          <div class="peer-row">
+            <span class="pr-name">pad-mini-android (本机平板)</span>
+            <span class="pr-ip">100.64.0.20</span>
+            <span class="pr-path">IPv6 Direct · 0% 丢包</span>
+            <span class="pr-rtt">26 ms</span>
+          </div>
+          <div class="peer-row">
+            <span class="pr-name">MacBook Pro</span>
+            <span class="pr-ip">100.64.18.21</span>
+            <span class="pr-path">IPv6 Direct · 跨 5G 直连</span>
+            <span class="pr-rtt">21 ms</span>
+          </div>
+          <div class="peer-row">
+            <span class="pr-name">Home AX6000</span>
+            <span class="pr-ip">100.82.14.12</span>
+            <span class="pr-path">IPv6 Direct · 家宽双栈</span>
+            <span class="pr-rtt">19 ms</span>
+          </div>
+          <div class="peer-row">
+            <span class="pr-name">Aliyun · 备用 DERP</span>
+            <span class="pr-ip">203.0.113.44</span>
+            <span class="pr-path" style="color:var(--color-ink-muted);">待命（仅打洞失败时兜底）</span>
+            <span class="pr-rtt">32 ms</span>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <footer class="bottom-gesture">
+      <span>返回手势：先 WebView 页内后退，到最外层回设备列表</span>
+      <span class="gp" aria-hidden="true"></span>
+      <span style="font-family:var(--font-mono);">单 SurfaceWindow · Untrusted</span>
+    </footer>
+  </div>
+</body>
+</html>

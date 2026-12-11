@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><link rel="stylesheet" data-doop-webfonts href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,200..800;1,200..800&amp;family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&amp;display=swap">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>05 · LuCI 面板与顶部胶囊 (Layer 2)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 1200px;
+      height: 780px;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      background: var(--color-surface);
+      color: var(--color-ink);
+      -webkit-font-smoothing: antialiased;
+    }
+    .mac-window {
+      width: 1200px;
+      height: 780px;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      background: var(--color-surface);
+    }
+    /* Ultra-slim 36px native Layer 2 chrome */
+    .native-slimbar {
+      height: 36px;
+      padding: 0 14px;
+      background: var(--color-surface-subtle);
+      border-bottom: 1px solid var(--color-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      position: relative;
+      z-index: 20;
+    }
+    .sb-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .traffic { display: flex; align-items: center; gap: 7px; }
+    .dot { width: 11px; height: 11px; border-radius: var(--radius-pill); }
+    .nav-btns {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding-left: 8px;
+      border-left: 1px solid var(--color-border-strong);
+    }
+    .icon-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--color-ink-secondary);
+      background: transparent;
+    }
+    .icon-btn.active {
+      background: var(--color-surface);
+      color: var(--color-ink);
+      border: 1px solid var(--color-border);
+    }
+    .sb-center {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+    .sb-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--color-ink-muted);
+      font-family: var(--font-mono);
+    }
+    .pill-mini {
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      color: var(--color-ink-secondary);
+    }
+
+    /* Native floating switcher dropdown popover (shown open for design review) */
+    .popover {
+      position: absolute;
+      top: 42px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 340px;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border-strong);
+      border-radius: var(--radius-md);
+      box-shadow: 0 18px 42px rgba(16, 21, 30, 0.16), 0 2px 8px rgba(16, 21, 30, 0.06);
+      padding: 8px;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .pop-head {
+      padding: 8px 10px 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .pop-sec {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--color-ink-muted);
+    }
+    .pop-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      font-size: var(--text-sm);
+      color: var(--color-ink);
+    }
+    .pop-row.current {
+      background: var(--color-accent-soft);
+    }
+    .pop-row-l {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+    .pop-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: var(--radius-pill);
+      background: var(--color-verified);
+      flex-shrink: 0;
+    }
+    .pop-dot.idle { background: var(--color-border-strong); }
+    .pop-name { font-weight: 600; color: var(--color-ink); }
+    .pop-ip { font-family: var(--font-mono); font-size: 11px; color: var(--color-ink-muted); }
+    .pop-div { height: 1px; background: var(--color-border); margin: 4px 2px; }
+    .pop-act {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--color-ink-secondary);
+    }
+    .pop-act.danger { color: var(--color-danger); }
+    .pop-act-l { display: flex; align-items: center; gap: 9px; }
+    .pop-kbd { font-family: var(--font-mono); font-size: 10.5px; color: var(--color-ink-muted); }
+
+    /* Embedded LuCI Aurora WebView Area */
+    .webview-host {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 210px 1fr;
+      background: var(--color-ground);
+      min-height: 0;
+      position: relative;
+    }
+    .webview-scrim {
+      position: absolute;
+      inset: 0;
+      background: rgba(16, 21, 30, 0.06);
+      z-index: 10;
+      pointer-events: none;
+    }
+    .luci-side {
+      background: var(--color-surface);
+      border-right: 1px solid var(--color-border);
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .luci-logo {
+      padding: 6px 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--color-border);
+      margin-bottom: 6px;
+    }
+    .luci-brand { font-weight: 800; font-size: 15px; color: var(--color-ink); }
+    .luci-theme { font-size: 10px; font-family: var(--font-mono); color: var(--color-ink-secondary); background: var(--color-surface-subtle); padding: 2px 6px; border-radius: 4px; }
+    .luci-nav {
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--color-ink-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .luci-nav.active {
+      background: var(--color-accent-soft);
+      color: var(--color-accent);
+    }
+    .luci-main {
+      padding: 22px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-height: 0;
+    }
+    .luci-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .luci-h1 { font-size: 20px; font-weight: 700; color: var(--color-ink); }
+    .luci-grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+    .lstat {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .lstat-k { font-size: 11.5px; color: var(--color-ink-muted); }
+    .lstat-v { font-size: 18px; font-weight: 700; color: var(--color-ink); margin-top: 6px; font-family: var(--font-mono); }
+    .lstat-s { font-size: 11px; color: var(--color-verified); margin-top: 4px; font-weight: 600; }
+    .luci-card {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: 10px;
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .lcard-title { font-size: 14px; font-weight: 700; color: var(--color-ink); padding-bottom: 8px; border-bottom: 1px solid var(--color-border); }
+    .ltable {
+      display: grid;
+      grid-template-columns: 180px 1fr;
+      row-gap: 9px;
+      font-size: 13px;
+    }
+    .lt-k { color: var(--color-ink-muted); }
+    .lt-v { color: var(--color-ink); font-family: var(--font-mono); font-size: 12.5px; }
+    .bar-track {
+      height: 8px;
+      background: var(--color-surface-subtle);
+      border-radius: var(--radius-pill);
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .bar-fill { height: 100%; background: var(--color-accent); border-radius: var(--radius-pill); }
+  </style>
+</head>
+<body>
+  <div class="mac-window">
+    <header class="native-slimbar">
+      <div class="sb-left">
+        <div class="traffic" aria-hidden="true">
+          <span class="dot" style="background:#FF5F57;"></span>
+          <span class="dot" style="background:#FEBC2E;"></span>
+          <span class="dot" style="background:#28C840;"></span>
+        </div>
+        <div class="nav-btns" aria-hidden="true">
+          <span class="icon-btn" title="后退">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"/></svg>
+          </span>
+          <span class="icon-btn" title="刷新">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><polyline points="21 3 21 8 16 8"/></svg>
+          </span>
+        </div>
+      </div>
+
+      <div class="sb-center">
+        <doop-use component="TopCapsule" id="37dacb"></doop-use>
+      </div>
+
+      <div class="sb-right">
+        <span class="pill-mini">Untrusted WebView</span>
+        <span>127.0.0.1:54912</span>
+      </div>
+    </header>
+
+    <!-- Native Switcher Popover (Layer 2 -> Layer 1 / Device Switch) -->
+    <div class="popover">
+      <div class="pop-head">
+        <span class="pop-sec">切换设备（单机隔离）</span>
+        <doop-use component="Badge" id="ge6y9q" label="SPKI 已验真"></doop-use>
+      </div>
+      <div class="pop-row current">
+        <div class="pop-row-l">
+          <span class="pop-dot"></span>
+          <div>
+            <div class="pop-name">ZTE U30 Air (64GB)</div>
+            <div class="pop-ip">100.64.0.10 · Tailscale · 24 ms</div>
+          </div>
+        </div>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent)" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+      </div>
+      <div class="pop-row">
+        <div class="pop-row-l">
+          <span class="pop-dot idle"></span>
+          <div>
+            <div class="pop-name">Home AX6000 · 主路由</div>
+            <div class="pop-ip">192.168.10.1 / 100.82.14.12</div>
+          </div>
+        </div>
+      </div>
+      <div class="pop-row">
+        <div class="pop-row-l">
+          <span class="pop-dot idle"></span>
+          <div>
+            <div class="pop-name">GL-MT3000 · 差旅备用</div>
+            <div class="pop-ip">192.168.8.1 / 100.91.42.7</div>
+          </div>
+        </div>
+      </div>
+      <div class="pop-div"></div>
+      <div class="pop-act">
+        <span class="pop-act-l">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          返回设备列表与配置
+        </span>
+        <span class="pop-kbd">⌘ ⇧ L</span>
+      </div>
+      <div class="pop-act">
+        <span class="pop-act-l">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><polyline points="21 3 21 8 16 8"/></svg>
+          刷新面板并重检会话
+        </span>
+        <span class="pop-kbd">⌘ R</span>
+      </div>
+      <div class="pop-act danger">
+        <span class="pop-act-l">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          退出当前会话并销毁代理
+        </span>
+      </div>
+    </div>
+
+    <!-- Authentic OpenWrt LuCI Aurora WebView Preview -->
+    <div class="webview-host">
+      <div class="webview-scrim" aria-hidden="true"></div>
+      <aside class="luci-side">
+        <div class="luci-logo">
+          <span class="luci-brand">OpenWrt</span>
+          <span class="luci-theme">Aurora</span>
+        </div>
+        <div class="luci-nav active">状态 · 概览</div>
+        <div class="luci-nav">随身 WiFi (MU300)</div>
+        <div class="luci-nav">电池充电曲线</div>
+        <div class="luci-nav">服务 · Tailscale</div>
+        <div class="luci-nav">服务 · EasyTier</div>
+        <div class="luci-nav">网络 · 接口</div>
+        <div class="luci-nav">网络 · 无线</div>
+        <div class="luci-nav">系统 · 备份与升级</div>
+      </aside>
+
+      <main class="luci-main">
+        <div class="luci-hdr">
+          <h2 class="luci-h1">系统概览 · zte-u30air</h2>
+          <span style="font-size:12px; color:#64748B;">自动刷新 · 5 秒</span>
+        </div>
+
+        <div class="luci-grid-4">
+          <div class="lstat">
+            <div class="lstat-k">蜂窝网络</div>
+            <div class="lstat-v">5G SA</div>
+            <div class="lstat-s">中国联通 · RSRP -84 dBm</div>
+          </div>
+          <div class="lstat">
+            <div class="lstat-k">Tailscale 组网</div>
+            <div class="lstat-v">Direct P2P</div>
+            <div class="lstat-s">IPv6 直连 · 24 ms</div>
+          </div>
+          <div class="lstat">
+            <div class="lstat-k">可用内存</div>
+            <div class="lstat-v">1.17 GiB</div>
+            <div class="lstat-s">总计 1.46 GiB (20% 已用)</div>
+          </div>
+          <div class="lstat">
+            <div class="lstat-k">电池状态</div>
+            <div class="lstat-v">82%</div>
+            <div class="lstat-s">充电保护 · 34.2 °C</div>
+          </div>
+        </div>
+
+        <div class="luci-card">
+          <div class="lcard-title">系统信息</div>
+          <div class="ltable">
+            <span class="lt-k">主机名</span><span class="lt-v">zte-u30air</span>
+            <span class="lt-k">设备型号</span><span class="lt-v">ZTE U30 Air (64GB · 8-Core ARM64)</span>
+            <span class="lt-k">固件版本</span><span class="lt-v">OpenWrt 25.12.6 / Linux 6.18.67 LTS</span>
+            <span class="lt-k">Tailscale IPv4</span><span class="lt-v">100.64.0.10 (zte-u30air.tail000000.ts.net)</span>
+          </div>
+        </div>
+
+        <div class="luci-card">
+          <div class="lcard-title">内存与存储</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px;">
+            <div>
+              <div style="display:flex; justify-content:space-between; font-size:12.5px;">
+                <span style="color:#64748B;">内存占用 (含 tailscaled 47.5 MiB)</span>
+                <span style="font-family:var(--font-mono); font-weight:600;">296 MiB / 1.46 GiB</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" style="width:20%;"></div></div>
+            </div>
+            <div>
+              <div style="display:flex; justify-content:space-between; font-size:12.5px;">
+                <span style="color:#64748B;">根分区存储 (/ ext4)</span>
+                <span style="font-family:var(--font-mono); font-weight:600;">0.7 GiB / 31.6 GiB</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" style="width:4%; background:var(--color-verified);"></div></div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

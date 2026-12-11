@@ -1,0 +1,30 @@
+# Go / build outputs
+/bin/
+/build/
+/dist/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.out
+
+# macOS / OS
+.DS_Store
+*.app/
+*.dmg
+
+# Android / Mobile build artifacts
+*.apk
+*.aab
+*.ipa
+
+# Doop local sync cache (secrets & shots)
+.doop/state.json
+.doop/shots/
+.doop/expanded/
+
+# Local secrets / dev config
+devices.json
+*.local.json
