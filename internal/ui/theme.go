@@ -36,7 +36,10 @@ var (
 	colAmberBright   = s.Hex("#FBBF24")
 )
 
-const monoFont = "JetBrains Mono, SF Mono, Menlo, monospace"
+const (
+	monoFont               = "JetBrains Mono, SF Mono, Menlo, monospace"
+	wideBreakpoint float32 = 760
+)
 
 var (
 	stFill = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(colGround), s.TextColor(colInk))
@@ -44,7 +47,6 @@ var (
 	stHeaderBar = s.Of(
 		s.Width(s.Fill),
 		s.Height(52),
-		s.Padding(0, 20),
 		s.Background(colSurface),
 		s.BorderWidth(0, 0, 1, 0),
 		s.BorderColor(colBorder),
@@ -53,16 +55,43 @@ var (
 		s.NoShrink(true),
 	)
 
+	stHeaderPadWide    = s.Padding(0, 20)
+	stHeaderPadCompact = s.Padding(0, 14)
+
+	stMainPadWide    = s.Of(s.Padding(24, 30), s.Gap(18))
+	stMainPadCompact = s.Of(s.Padding(16, 14), s.Gap(14))
+
+	stEditOuterWide    = s.Of(s.Padding(22, 28), s.Gap(20))
+	stEditOuterCompact = s.Of(s.Padding(14, 14), s.Gap(14))
+
+	stEditFormWide    = s.Of(s.Grow(1), s.MinWidth(380), s.Padding(22, 24), s.Gap(16))
+	stEditFormCompact = s.Of(s.Width(s.Fill), s.Grow(0), s.MinWidth(0), s.Padding(16, 16), s.Gap(14))
+
+	stEditGuideWide    = s.Of(s.Width(350), s.MinWidth(280), s.NoShrink(true), s.Gap(14))
+	stEditGuideCompact = s.Of(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(false), s.Gap(12))
+
 	stSlimBar = s.Of(
 		s.Width(s.Fill),
 		s.Height(36),
-		s.Padding(0, 12),
 		s.Background(colSurfaceSubtle),
 		s.BorderWidth(0, 0, 1, 0),
 		s.BorderColor(colBorder),
 		s.Align(s.Center),
 		s.Justify(s.SpaceBetween),
 		s.NoShrink(true),
+	)
+
+	stSlimBarPadWide    = s.Of(s.Padding(0, 12), s.Gap(8))
+	stSlimBarPadCompact = s.Of(s.Padding(0, 8), s.Gap(6))
+
+	stBtnSlimGhost = s.Of(
+		s.Padding(4, 8),
+		s.Radius(6),
+		s.TextColor(colInkSecondary),
+		s.FontSize(12.5),
+		s.FontWeight(s.Semibold),
+		s.Cursor(s.CursorPointer),
+		s.Hover(s.Background(colSurfaceSubtle), s.TextColor(colInk)),
 	)
 
 	stSidebar = s.Of(

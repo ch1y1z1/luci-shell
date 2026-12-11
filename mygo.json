@@ -3,8 +3,16 @@
   "slug": "luci-shell",
   "identifier": "dev.ch1y1z1.lucishell",
   "version": "1.0.0",
+  "icon": "resources/icon.png",
+  "resourcesExclude": ["icon.png", "icon-android-fg.png"],
   "main": "./cmd/luci-shell",
   "android": {
-    "cleartextLocalhost": true
+    "cleartextLocalhost": true,
+    "adaptiveIcon": {
+      "foreground": "resources/icon-android-fg.png",
+      "background": "#FEDBE2"
+    },
+    "splash": "#FFF1F5",
+    "splashDark": "#241921"
   }
 }

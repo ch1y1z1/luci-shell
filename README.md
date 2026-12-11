@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="resources/icon.png" alt="LuCI Shell Logo" width="128" height="128" />
+</p>
+
 # LuCI Shell
 
 个人自用、跨端多设备的 **OpenWrt LuCI 免密安全壳客户端**（基于 [`egoist/mygo`](https://github.com/egoist/mygo) 原生窗口 + Go 本地回环反代）。

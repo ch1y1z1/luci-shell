@@ -301,8 +301,18 @@ func (a *App) alertList() []*alertState {
 // ============================================================================
 
 func (a *App) viewDeviceList() {
+	c := ui.Current()
+	size := c.Size()
+	isWide := func() bool { return size.Get().Width >= wideBreakpoint }
+	isCompact := func() bool { return size.Get().Width < wideBreakpoint }
+
 	// Top bar
-	ui.Row().Style(stHeaderBar).Children(func() {
+	ui.Row().Style(stHeaderBar, s.Dynamic(func() s.Attr {
+		if isWide() {
+			return stHeaderPadWide
+		}
+		return stHeaderPadCompact
+	})).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
 			ui.Box().Style(
 				s.Width(26), s.Height(26), s.Radius(7),
@@ -315,62 +325,71 @@ func (a *App) viewDeviceList() {
 			ui.Text("v1.0").Style(s.Font(monoFont), s.FontSize(11.5), s.TextColor(colInkMuted))
 		})
 		ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
-			renderBadge("仅 HTTPS :443 · SPKI 强校验", toneVerified)
+			ui.Show(isWide, func() {
+				renderBadge("仅 HTTPS :443 · SPKI 强校验", toneVerified)
+			})
 			renderButton("+ 添加设备", stBtnPrimary, func() { a.openNewDeviceForm() })
 		})
 	})
 
-	// Workspace: sidebar + scrollable main area
+	// Workspace: desktop sidebar (>= 760dp) + scrollable main area
 	ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-		// Left sidebar
-		ui.Column().Style(stSidebar).Children(func() {
-			ui.Column().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
-				ui.Text("工作区").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colInkMuted), s.Padding(0, 8, 4, 8))
-				ui.Row().Style(
-					s.Width(s.Fill), s.Padding(9, 10), s.Radius(8),
-					s.Background(colAccentSoft), s.Justify(s.SpaceBetween), s.Align(s.Center),
-				).Children(func() {
-					ui.Text("全部设备").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colAccent))
-					ui.Text(func() string { return fmt.Sprintf("%d", len(a.devices.Get())) }).Style(s.Font(monoFont), s.FontSize(12), s.TextColor(colAccent))
+		// Left sidebar (hidden on narrow portrait screens, matching Doop Android portrait spec)
+		ui.Show(isWide, func() {
+			ui.Column().Style(stSidebar).Children(func() {
+				ui.Column().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
+					ui.Text("工作区").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colInkMuted), s.Padding(0, 8, 4, 8))
+					ui.Row().Style(
+						s.Width(s.Fill), s.Padding(9, 10), s.Radius(8),
+						s.Background(colAccentSoft), s.Justify(s.SpaceBetween), s.Align(s.Center),
+					).Children(func() {
+						ui.Text("全部设备").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colAccent))
+						ui.Text(func() string { return fmt.Sprintf("%d", len(a.devices.Get())) }).Style(s.Font(monoFont), s.FontSize(12), s.TextColor(colAccent))
+					})
+					ui.Row().Style(
+						s.Width(s.Fill), s.Padding(8, 10), s.Radius(8),
+						s.Justify(s.SpaceBetween), s.Align(s.Center),
+					).Children(func() {
+						ui.Text("启动默认主力").Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colInkSecondary))
+						ui.Text(func() string {
+							if a.defaultID.Get() != "" {
+								return "1"
+							}
+							return "0"
+						}).Style(s.Font(monoFont), s.FontSize(12), s.TextColor(colInkMuted))
+					})
 				})
-				ui.Row().Style(
-					s.Width(s.Fill), s.Padding(8, 10), s.Radius(8),
-					s.Justify(s.SpaceBetween), s.Align(s.Center),
-				).Children(func() {
-					ui.Text("启动默认主力").Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colInkSecondary))
-					ui.Text(func() string {
-						if a.defaultID.Get() != "" {
-							return "1"
-						}
-						return "0"
-					}).Style(s.Font(monoFont), s.FontSize(12), s.TextColor(colInkMuted))
-				})
-			})
 
-			// Bottom security status card
-			ui.Column().Style(
-				s.Width(s.Fill), s.Padding(14), s.Radius(12),
-				s.Background(colGround), s.BorderWidth(1), s.BorderColor(colBorder), s.Gap(8),
-			).Children(func() {
-				if a.store.SecretsPersistent() {
-					ui.Text("系统钥匙串已就绪").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colVerified))
-					ui.Text("密码仅存系统钥匙串，通过 127.0.0.1:0 回环代理直连已验真 :443 上游，WebView 无法读取密码。").
-						Style(s.FontSize(11.5), s.TextColor(colInkSecondary), s.LineHeight(1.45))
-				} else {
-					ui.Text("仅本次内存模式").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colWarn))
-					ui.Text("未检测到系统钥匙串，密码仅保留在本次运行内存中，不写入磁盘。").
-						Style(s.FontSize(11.5), s.TextColor(colInkSecondary), s.LineHeight(1.45))
-				}
-				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Padding(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder)).Children(func() {
-					ui.Text("127.0.0.1:0").Style(s.Font(monoFont), s.FontSize(10.5), s.TextColor(colInkMuted))
-					ui.Text("单机隔离").Style(s.FontSize(10.5), s.TextColor(colInkMuted))
+				// Bottom security status card
+				ui.Column().Style(
+					s.Width(s.Fill), s.Padding(14), s.Radius(12),
+					s.Background(colGround), s.BorderWidth(1), s.BorderColor(colBorder), s.Gap(8),
+				).Children(func() {
+					if a.store.SecretsPersistent() {
+						ui.Text("系统钥匙串已就绪").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colVerified))
+						ui.Text("密码仅存系统钥匙串，通过 127.0.0.1:0 回环代理直连已验真 :443 上游，WebView 无法读取密码。").
+							Style(s.FontSize(11.5), s.TextColor(colInkSecondary), s.LineHeight(1.45))
+					} else {
+						ui.Text("仅本次内存模式").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colWarn))
+						ui.Text("未检测到系统钥匙串，密码仅保留在本次运行内存中，不写入磁盘。").
+							Style(s.FontSize(11.5), s.TextColor(colInkSecondary), s.LineHeight(1.45))
+					}
+					ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Padding(8, 0, 0, 0), s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder)).Children(func() {
+						ui.Text("127.0.0.1:0").Style(s.Font(monoFont), s.FontSize(10.5), s.TextColor(colInkMuted))
+						ui.Text("单机隔离").Style(s.FontSize(10.5), s.TextColor(colInkMuted))
+					})
 				})
 			})
 		})
 
 		// Main column
 		ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(24, 30), s.Gap(18)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr {
+				if isWide() {
+					return stMainPadWide
+				}
+				return stMainPadCompact
+			})).Children(func() {
 				// Page header
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.End), s.Wrap(true), s.Gap(12)).Children(func() {
 					ui.Column().Style(s.Gap(4)).Children(func() {
@@ -378,10 +397,33 @@ func (a *App) viewDeviceList() {
 						ui.Text("启动时自动按优先级并发探活，跳过陌生网络冒牌网关，免密直达 LuCI 后台。").
 							Style(s.FontSize(12.5), s.TextColor(colInkSecondary))
 					})
-					ui.Row().Style(s.Gap(8)).Children(func() {
-						ui.Box().Style(s.Padding(5, 10), s.Radius(6), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder)).Children(func() {
-							ui.Text("切设备 Cmd+Shift+L · 刷新 Cmd+R").Style(s.Font(monoFont), s.FontSize(11), s.TextColor(colInkSecondary))
+					ui.Show(isWide, func() {
+						ui.Row().Style(s.Gap(8)).Children(func() {
+							ui.Box().Style(s.Padding(5, 10), s.Radius(6), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder)).Children(func() {
+								ui.Text("切设备 Cmd+Shift+L · 刷新 Cmd+R").Style(s.Font(monoFont), s.FontSize(11), s.TextColor(colInkSecondary))
+							})
 						})
+					})
+				})
+
+				// Compact portrait trust strip (replaces left sidebar security card on < 760dp)
+				ui.Show(isCompact, func() {
+					dotCol := colVerified
+					statusText := "系统钥匙串已就绪 · 仅 HTTPS :443 · SPKI 强校验"
+					if !a.store.SecretsPersistent() {
+						dotCol = colWarn
+						statusText = "仅本次内存模式 · 仅 HTTPS :443 · SPKI 强校验"
+					}
+					ui.Row().Style(
+						s.Width(s.Fill), s.Padding(10, 12), s.Radius(10),
+						s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
+						s.Justify(s.SpaceBetween), s.Align(s.Center), s.Gap(8), s.Wrap(true),
+					).Children(func() {
+						ui.Row().Style(s.Align(s.Center), s.Gap(7)).Children(func() {
+							ui.Box().Style(s.Width(7), s.Height(7), s.Radius(999), s.Background(dotCol), s.NoShrink(true))
+							ui.Text(statusText).Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(colInkSecondary))
+						})
+						ui.Text("127.0.0.1:0").Style(s.Font(monoFont), s.FontSize(10.5), s.TextColor(colInkMuted))
 					})
 				})
 
@@ -429,8 +471,12 @@ func (a *App) viewDeviceList() {
 					s.BorderWidth(1, 0, 0, 0), s.BorderColor(colBorder),
 					s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8),
 				).Children(func() {
-					ui.Text("并发鉴真窗口 150 ms · 禁系统代理 · " + a.store.Path()).
-						Style(s.Font(monoFont), s.FontSize(11), s.TextColor(colInkMuted))
+					ui.Text(func() string {
+						if isWide() {
+							return "并发鉴真窗口 150 ms · 禁系统代理 · " + a.store.Path()
+						}
+						return "并发鉴真窗口 150 ms · 禁系统代理"
+					}).Style(s.Font(monoFont), s.FontSize(11), s.TextColor(colInkMuted))
 					ui.Text("冷启动策略：直进默认主力设备").
 						Style(s.FontSize(11), s.TextColor(colInkMuted))
 				})
@@ -603,29 +649,58 @@ func (a *App) openEditDeviceForm(dev core.Device) {
 
 func (a *App) viewDeviceEdit() {
 	c := ui.Current()
+	size := c.Size()
+	isWide := func() bool { return size.Get().Width >= wideBreakpoint }
 
 	// Top header breadcrumb
-	ui.Row().Style(stHeaderBar).Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
-			renderButton("< 返回设备列表", stBtnGhost, func() { a.screen.Set(screenList) })
+	ui.Row().Style(stHeaderBar, s.Dynamic(func() s.Attr {
+		if isWide() {
+			return stHeaderPadWide
+		}
+		return stHeaderPadCompact
+	})).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MinWidth(0), s.Shrink(1)).Children(func() {
+			renderButton(func() string {
+				if isWide() {
+					return "< 返回设备列表"
+				}
+				return "< 返回"
+			}, stBtnGhost, func() { a.screen.Set(screenList) })
 			ui.Text("/").Style(s.TextColor(colInkMuted))
 			ui.Text(func() string {
 				if a.editIsNew.Get() {
-					return "新增 OpenWrt 设备"
+					return "新增设备"
 				}
-				return "编辑设备 · " + a.editName.Get()
-			}).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(colInk))
+				if isWide() {
+					return "编辑设备 · " + a.editName.Get()
+				}
+				return "编辑配置"
+			}).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(colInk), s.NoWrap(true))
 		})
-		ui.Switch(a.editMakeDef, "设为启动默认主力")
+		ui.Show(isWide, func() {
+			ui.Switch(a.editMakeDef, "设为启动默认主力")
+		}, func() {
+			ui.Switch(a.editMakeDef, "默认主力")
+		})
 	})
 
 	ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Padding(22, 28), s.Gap(20), s.Align(s.Start), s.Wrap(true)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Wrap(true), s.Dynamic(func() s.Attr {
+			if isWide() {
+				return stEditOuterWide
+			}
+			return stEditOuterCompact
+		})).Children(func() {
 			// Left: Main 4-field form card
 			ui.Column().Style(
-				s.Grow(1), s.MinWidth(380),
 				s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
-				s.Radius(16), s.Padding(22, 24), s.Gap(16),
+				s.Radius(16),
+				s.Dynamic(func() s.Attr {
+					if isWide() {
+						return stEditFormWide
+					}
+					return stEditFormCompact
+				}),
 			).Children(func() {
 				ui.Column().Style(s.Gap(3)).Children(func() {
 					ui.Text("设备连接配置").Style(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(colInk))
@@ -774,7 +849,12 @@ func (a *App) viewDeviceEdit() {
 			})
 
 			// Right: SSH out-of-band fingerprint guide & guarantees
-			ui.Column().Style(s.Width(350), s.MinWidth(280), s.Gap(14), s.NoShrink(true)).Children(func() {
+			ui.Column().Style(s.Dynamic(func() s.Attr {
+				if isWide() {
+					return stEditGuideWide
+				}
+				return stEditGuideCompact
+			})).Children(func() {
 				ui.Column().Style(
 					s.Width(s.Fill), s.Background(colSurface), s.BorderWidth(1), s.BorderColor(colBorder),
 					s.Radius(16), s.Padding(18, 20), s.Gap(12),
@@ -1178,6 +1258,10 @@ func (a *App) enterLuCISession(gen uint64, dev core.Device, winner core.Endpoint
 }
 
 func (a *App) viewProbing() {
+	c := ui.Current()
+	size := c.Size()
+	isWide := func() bool { return size.Get().Width >= wideBreakpoint }
+
 	mismatchList := func() []core.EndpointProbeResult {
 		for _, r := range a.probeResults.Get() {
 			if r.Status == core.ProbeSPKIMismatch {
@@ -1187,7 +1271,12 @@ func (a *App) viewProbing() {
 		return nil
 	}
 
-	ui.Row().Style(stHeaderBar).Children(func() {
+	ui.Row().Style(stHeaderBar, s.Dynamic(func() s.Attr {
+		if isWide() {
+			return stHeaderPadWide
+		}
+		return stHeaderPadCompact
+	})).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
 			ui.Text("LuCI Shell").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colInk))
 		})
@@ -1285,76 +1374,106 @@ func (a *App) viewProbing() {
 
 func (a *App) viewLuCI() {
 	c := ui.Current()
+	size := c.Size()
+	isWide := func() bool { return size.Get().Width >= wideBreakpoint }
 	dev := a.activeDevice.Get()
 	ep := a.activeEndpoint.Get()
 
+	buildSwitcherMenu := func(m *ui.Menu) {
+		for _, d := range a.devices.Peek() {
+			target := d
+			prefix := "  "
+			if target.ID == dev.ID {
+				prefix = "● "
+			}
+			m.Item(prefix + target.Name).OnClick(func() {
+				if target.ID != dev.ID {
+					a.connectDevice(target)
+				}
+			})
+		}
+		m.Separator()
+		m.Item("返回设备列表与配置").OnClick(func() {
+			a.teardownSession()
+			a.screen.Set(screenList)
+		})
+		m.Item("编辑当前设备配置").OnClick(func() {
+			a.teardownSession()
+			a.openEditDeviceForm(dev)
+		})
+		m.Item("刷新面板").OnClick(func() {
+			if v := a.activeWebView.Peek(); v != nil && !v.IsDestroyed() {
+				v.Page().Reload()
+			}
+		})
+		m.Separator()
+		m.Item("退出当前会话并销毁代理").OnClick(func() {
+			a.teardownSession()
+			a.screen.Set(screenList)
+			a.toast("已销毁本地回环代理与上游会话")
+		})
+	}
+
 	// Ultra-slim 36px native top bar
-	ui.Row().Style(stSlimBar).Children(func() {
+	ui.Row().Style(stSlimBar, s.Dynamic(func() s.Attr {
+		if isWide() {
+			return stSlimBarPadWide
+		}
+		return stSlimBarPadCompact
+	})).Children(func() {
 		// Left: Back & Reload buttons
-		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-			renderButton("< 返回", stBtnGhost, a.handleBack)
-			renderButton("刷新", stBtnGhost, func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+			renderButton("< 返回", stBtnSlimGhost, a.handleBack)
+			renderButton("刷新", stBtnSlimGhost, func() {
 				if v := a.activeWebView.Peek(); v != nil && !v.IsDestroyed() {
 					v.Page().Reload()
 				}
 			})
 		})
 
-		// Center: Signature dark switching capsule (PopoverMenuButton over WebView)
-		capsuleLabel := fmt.Sprintf("SPKI %s · %s ▾", dev.Name, ep)
-		if a.certExpired.Get() {
-			capsuleLabel = fmt.Sprintf("! %s · %s ▾", dev.Name, ep)
-		}
-		ui.PopoverMenuButton(capsuleLabel, func(m *ui.Menu) {
-			for _, d := range a.devices.Peek() {
-				target := d
-				prefix := "  "
-				if target.ID == dev.ID {
-					prefix = "● "
-				}
-				m.Item(prefix + target.Name).OnClick(func() {
-					if target.ID != dev.ID {
-						a.connectDevice(target)
-					}
-				})
+		// Center/Right: Signature dark switching capsule.
+		// PopoverMenuButton already renders a native chevron via dropArrow(c), so no manual "▾".
+		ui.Show(isWide, func() {
+			capsuleLabel := fmt.Sprintf("SPKI %s · %s", dev.Name, ep)
+			if a.certExpired.Get() {
+				capsuleLabel = fmt.Sprintf("! %s · %s", dev.Name, ep)
 			}
-			m.Separator()
-			m.Item("返回设备列表与配置  (Cmd+Shift+L)").OnClick(func() {
-				a.teardownSession()
-				a.screen.Set(screenList)
-			})
-			m.Item("编辑当前设备配置").OnClick(func() {
-				a.teardownSession()
-				a.openEditDeviceForm(dev)
-			})
-			m.Item("刷新面板  (Cmd+R)").OnClick(func() {
-				if v := a.activeWebView.Peek(); v != nil && !v.IsDestroyed() {
-					v.Page().Reload()
-				}
-			})
-			m.Separator()
-			m.Item("退出当前会话并销毁代理").OnClick(func() {
-				a.teardownSession()
-				a.screen.Set(screenList)
-				a.toast("已销毁本地回环代理与上游会话")
-			})
-		}).Style(
-			s.Height(26),
-			s.Padding(0, 12),
-			s.Radius(999),
-			s.Background(colDarkSurface),
-			s.TextColor(colDarkInk),
-			s.FontSize(12),
-			s.FontWeight(s.Semibold),
-		)
+			ui.PopoverMenuButton(capsuleLabel, buildSwitcherMenu).Style(
+				s.Height(26),
+				s.Padding(0, 12),
+				s.Radius(999),
+				s.Background(colDarkSurface),
+				s.TextColor(colDarkInk),
+				s.FontSize(12),
+				s.FontWeight(s.Semibold),
+			)
+		}, func() {
+			capsuleLabel := fmt.Sprintf("%s · %s", dev.Name, ep)
+			if a.certExpired.Get() {
+				capsuleLabel = fmt.Sprintf("! %s · %s", dev.Name, ep)
+			}
+			ui.PopoverMenuButton(capsuleLabel, buildSwitcherMenu).Style(
+				s.Height(26),
+				s.Padding(0, 10),
+				s.Radius(999),
+				s.Background(colDarkSurface),
+				s.TextColor(colDarkInk),
+				s.FontSize(11.5),
+				s.FontWeight(s.Semibold),
+				s.MinWidth(0),
+				s.Shrink(1),
+			)
+		})
 
-		// Right: Local loopback info
-		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-			portText := ""
-			if a.activeProxy != nil {
-				portText = fmt.Sprintf("127.0.0.1:%d", a.activeProxy.Port())
-			}
-			ui.Text(portText).Style(s.Font(monoFont), s.FontSize(11), s.TextColor(colInkMuted))
+		// Right: Local loopback info (shown only on wide desktop/landscape widths)
+		ui.Show(isWide, func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+				portText := ""
+				if a.activeProxy != nil {
+					portText = fmt.Sprintf("127.0.0.1:%d", a.activeProxy.Port())
+				}
+				ui.Text(portText).Style(s.Font(monoFont), s.FontSize(11), s.TextColor(colInkMuted))
+			})
 		})
 	})
 
