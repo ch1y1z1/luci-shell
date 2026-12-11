@@ -1,0 +1,76 @@
+name: Build & Test
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MYGO_VERSION: v1.0.0-beta.11.0.20261211140606-28f230243a84
+
+jobs:
+  test:
+    name: Go Vet & Race Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Vet
+        run: go vet ./...
+      - name: Test with race detector
+        run: go test -race -count=1 -v ./...
+
+  build-macos:
+    name: Build macOS (arm64)
+    runs-on: macos-15
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build macOS app & DMG
+        run: go run github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION} build -platform darwin/arm64
+      - name: List macOS artifacts
+        run: ls -lh dist/darwin-arm64/
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: luci-shell-macos-arm64
+          path: dist/darwin-arm64/
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android APK (arm64-v8a)
+    runs-on: ubuntu-latest
+    needs: test
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-36 ndk;27.1.12297006 cmake;3.22.1
+      - name: Build Android arm64 APK
+        run: go run github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION} build -platform android/arm64
+      - name: List Android artifacts
+        run: ls -lh dist/android/
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: luci-shell-android-arm64-apk
+          path: dist/android/*.apk
+          if-no-files-found: error

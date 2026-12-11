@@ -1,7 +1,9 @@
 {
-  "name": "luci-shell",
-  "displayName": "LuCI Shell",
+  "name": "LuCI Shell",
+  "slug": "luci-shell",
   "identifier": "dev.ch1y1z1.lucishell",
+  "version": "1.0.0",
+  "main": "./cmd/luci-shell",
   "android": {
     "cleartextLocalhost": true
   }
