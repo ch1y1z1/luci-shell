@@ -91,7 +91,7 @@ func NewPinnedTransport(endpoint string, expectedSPKI string, onCert func(CertIn
 
 	targetHost := u.Host
 	dialer := &net.Dialer{
-		Timeout:   2 * time.Second,
+		Timeout:   5 * time.Second,
 		KeepAlive: 30 * time.Second,
 	}
 
@@ -105,7 +105,7 @@ func NewPinnedTransport(endpoint string, expectedSPKI string, onCert func(CertIn
 		MaxIdleConns:          16,
 		MaxIdleConnsPerHost:   16,
 		IdleConnTimeout:       60 * time.Second,
-		TLSHandshakeTimeout:   2 * time.Second,
+		TLSHandshakeTimeout:   5 * time.Second,
 		ResponseHeaderTimeout: 10 * time.Second,
 		TLSClientConfig: &tls.Config{
 			MinVersion:             tls.VersionTLS12,
@@ -165,7 +165,7 @@ func FetchEndpointCert(ctx context.Context, rawEndpoint string) (CertInfo, error
 	}
 
 	d := &tls.Dialer{
-		NetDialer: &net.Dialer{Timeout: 3 * time.Second},
+		NetDialer: &net.Dialer{Timeout: 5 * time.Second},
 		Config: &tls.Config{
 			MinVersion:             tls.VersionTLS12,
 			InsecureSkipVerify:     true,

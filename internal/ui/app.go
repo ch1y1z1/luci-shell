@@ -25,6 +25,14 @@ const (
 	screenLuCI
 )
 
+type failKind int
+
+const (
+	failKindNone failKind = iota
+	failKindProbe
+	failKindAuth
+)
+
 type alertState struct {
 	DeviceID string
 	Tone     badgeTone
@@ -53,6 +61,7 @@ type App struct {
 	lastHitMap  *ui.Signal[map[string]string]
 	lastRTTMap  *ui.Signal[map[string]int64]
 	failedDevID *ui.Signal[string]
+	failedKind  *ui.Signal[failKind]
 
 	// Edit form state
 	editIsNew     *ui.Signal[bool]
@@ -100,6 +109,7 @@ func NewApp(store *core.ConfigStore) *App {
 		lastHitMap:     ui.NewSignalFunc(map[string]string{}, nil),
 		lastRTTMap:     ui.NewSignalFunc(map[string]int64{}, nil),
 		failedDevID:    ui.NewSignal(""),
+		failedKind:     ui.NewSignal(failKindNone),
 		editIsNew:      ui.NewSignal(true),
 		editDeviceID:   ui.NewSignal(""),
 		editName:       ui.NewSignal(""),
@@ -257,33 +267,37 @@ func (a *App) teardownSession() {
 }
 
 type deviceCardVM struct {
-	Key     string
-	Device  core.Device
-	IsDef   bool
-	IsErr   bool
-	LastHit string
-	LastRTT int64
+	Key      string
+	Device   core.Device
+	IsDef    bool
+	FailKind failKind
+	LastHit  string
+	LastRTT  int64
 }
 
 func (a *App) deviceCardVMs() []deviceCardVM {
 	devs := a.devices.Get()
 	defID := a.defaultID.Get()
 	errID := a.failedDevID.Get()
+	errKind := a.failedKind.Get()
 	hits := a.lastHitMap.Get()
 	rtts := a.lastRTTMap.Get()
 	out := make([]deviceCardVM, 0, len(devs))
 	for _, d := range devs {
 		isDef := defID == d.ID
-		isErr := errID == d.ID
+		fk := failKindNone
+		if errID == d.ID {
+			fk = errKind
+		}
 		hit := hits[d.ID]
 		rtt := rtts[d.ID]
 		out = append(out, deviceCardVM{
-			Key:     fmt.Sprintf("%s|%s|%t|%t|%s|%d", d.ID, d.UpdatedAt, isDef, isErr, hit, rtt),
-			Device:  d,
-			IsDef:   isDef,
-			IsErr:   isErr,
-			LastHit: hit,
-			LastRTT: rtt,
+			Key:      fmt.Sprintf("%s|%s|%t|%d|%s|%d", d.ID, d.UpdatedAt, isDef, fk, hit, rtt),
+			Device:   d,
+			IsDef:    isDef,
+			FailKind: fk,
+			LastHit:  hit,
+			LastRTT:  rtt,
 		})
 	}
 	return out
@@ -434,13 +448,19 @@ func (a *App) viewDeviceList() {
 					renderAlertBanner(al.Tone, al.Title, al.Body, func() {
 						if al.DeviceID != "" {
 							if dev, ok := a.store.GetDevice(al.DeviceID); ok {
-								renderButton("修改配置", stBtnDanger, func() { a.openEditDeviceForm(dev) })
-								renderButton("重试一次", stBtnSecondary, func() { a.connectDevice(dev) })
+								if al.Tone == toneDanger {
+									renderButton("修改配置", stBtnDanger, func() { a.openEditDeviceForm(dev) })
+									renderButton("重试一次", stBtnSecondary, func() { a.connectDevice(dev) })
+								} else {
+									renderButton("重试一次", stBtnPrimary, func() { a.connectDevice(dev) })
+									renderButton("修改配置", stBtnSecondary, func() { a.openEditDeviceForm(dev) })
+								}
 							}
 						}
 						renderButton("关闭", stBtnGhost, func() {
 							a.alert.Set(nil)
 							a.failedDevID.Set("")
+							a.failedKind.Set(failKindNone)
 						})
 					})
 				})
@@ -488,10 +508,13 @@ func (a *App) viewDeviceList() {
 func (a *App) renderDeviceCard(vm deviceCardVM) {
 	dev := vm.Device
 	isDef := vm.IsDef
-	isErr := vm.IsErr
+	isAuthErr := vm.FailKind == failKindAuth
+	isProbeErr := vm.FailKind == failKindProbe
 	cardStyle := stCardBase
-	if isErr {
+	if isAuthErr {
 		cardStyle = stCardError
+	} else if isProbeErr {
+		cardStyle = stCardWarn
 	} else if isDef {
 		cardStyle = stCardDefault
 	}
@@ -504,8 +527,10 @@ func (a *App) renderDeviceCard(vm deviceCardVM) {
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Start), s.Gap(12), s.Wrap(true)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
 				icBg, icFg := colSurfaceSubtle, colInk
-				if isErr {
+				if isAuthErr {
 					icBg, icFg = colDangerSoft, colDanger
+				} else if isProbeErr {
+					icBg, icFg = colWarnSoft, colWarn
 				} else if isDef {
 					icBg, icFg = colAccentSoft, colAccent
 				}
@@ -526,8 +551,10 @@ func (a *App) renderDeviceCard(vm deviceCardVM) {
 				if isDef {
 					renderBadge("默认主力", toneAccent)
 				}
-				if isErr {
+				if isAuthErr {
 					renderBadge("登录失败", toneDanger)
+				} else if isProbeErr {
+					renderBadge("暂不可达", toneWarn)
 				} else if lastRTT > 0 {
 					renderBadge(fmt.Sprintf("上次直连 %d ms", lastRTT), toneVerified)
 				} else {
@@ -542,7 +569,7 @@ func (a *App) renderDeviceCard(vm deviceCardVM) {
 				host := core.EndpointHostPort(ep)
 				tone := toneNeutral
 				note := ""
-				if isErr && lastHit == ep {
+				if isAuthErr && lastHit == ep {
 					tone = toneDanger
 					note = "凭据被拒"
 				} else if lastHit == ep && lastRTT > 0 {
@@ -578,15 +605,13 @@ func (a *App) renderDeviceCard(vm deviceCardVM) {
 					})
 				}
 				renderButton("编辑配置", stBtnGhost, func() { a.openEditDeviceForm(dev) })
-				if isDef || isErr {
-					label := "进入面板"
-					if isErr {
-						label = "修改密码"
-						renderButton(label, stBtnPrimary, func() { a.openEditDeviceForm(dev) })
-						renderButton("重试连接", stBtnSecondary, func() { a.connectDevice(dev) })
-						return
-					}
-					renderButton(label, stBtnPrimary, func() { a.connectDevice(dev) })
+				if isAuthErr {
+					renderButton("修改密码", stBtnPrimary, func() { a.openEditDeviceForm(dev) })
+					renderButton("重试连接", stBtnSecondary, func() { a.connectDevice(dev) })
+				} else if isProbeErr {
+					renderButton("重试连接", stBtnPrimary, func() { a.connectDevice(dev) })
+				} else if isDef {
+					renderButton("进入面板", stBtnPrimary, func() { a.connectDevice(dev) })
 				} else {
 					renderButton("进入面板", stBtnSecondary, func() { a.connectDevice(dev) })
 				}
@@ -831,6 +856,7 @@ func (a *App) viewDeviceEdit() {
 							}
 							if a.failedDevID.Peek() == id {
 								a.failedDevID.Set("")
+								a.failedKind.Set(failKindNone)
 								a.alert.Set(nil)
 							}
 							a.reloadStore()
@@ -954,7 +980,7 @@ func (a *App) fetchSPKIFromFirstEndpoint() {
 	a.editError.Set("")
 	a.editFetching.Set(true)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		defer cancel()
 		info, err := core.FetchEndpointCert(ctx, target)
 		a.postUI(func() {
@@ -996,6 +1022,7 @@ func (a *App) saveDeviceForm(andConnect bool) {
 	}
 	if a.failedDevID.Peek() == saved.ID {
 		a.failedDevID.Set("")
+		a.failedKind.Set(failKindNone)
 		a.alert.Set(nil)
 	}
 	a.reloadStore()
@@ -1063,6 +1090,7 @@ func (a *App) connectDevice(dev core.Device) {
 					return
 				}
 				a.failedDevID.Set(dev.ID)
+				a.failedKind.Set(failKindProbe)
 				a.alert.Set(&alertState{
 					DeviceID: dev.ID,
 					Tone:     toneWarn,
@@ -1165,6 +1193,7 @@ func (a *App) recordHit(deviceID, endpoint string, rttMs int64) {
 
 func (a *App) showAuthFallback(dev core.Device, reason string) {
 	a.failedDevID.Set(dev.ID)
+	a.failedKind.Set(failKindAuth)
 	a.alert.Set(&alertState{
 		DeviceID: dev.ID,
 		Tone:     toneDanger,
@@ -1179,6 +1208,7 @@ func (a *App) enterLuCISession(gen uint64, dev core.Device, winner core.Endpoint
 	a.activeDevice.Set(dev)
 	a.activeEndpoint.Set(winner.Host)
 	a.failedDevID.Set("")
+	a.failedKind.Set(failKindNone)
 	a.alert.Set(nil)
 	a.recordHit(dev.ID, winner.Endpoint, max(1, winner.Latency.Milliseconds()))
 

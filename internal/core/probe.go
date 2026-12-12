@@ -13,7 +13,10 @@ import (
 )
 
 const (
-	DefaultProbeTimeout = 2 * time.Second
+	// DefaultProbeTimeout allows cold Tailscale DERP / WireGuard wakeups (~2.5-4.5s)
+	// to complete without penalizing fast LAN/warm endpoints, which still commit
+	// immediately or after DefaultGraceWindow (150 ms).
+	DefaultProbeTimeout = 6 * time.Second
 	DefaultGraceWindow  = 150 * time.Millisecond
 	probeBodyReadLimit  = 4096
 )

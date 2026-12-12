@@ -125,6 +125,11 @@ var (
 		s.BorderColor(colDangerBorder),
 	)
 
+	stCardWarn = s.Of(
+		stCardBase,
+		s.BorderColor(colWarnBorder),
+	)
+
 	stBtnPrimary = s.Of(
 		s.Padding(8, 14),
 		s.Radius(8),
@@ -281,6 +286,7 @@ func renderAlertBanner(tone badgeTone, title, body string, actions func()) {
 		s.BorderColor(bdr),
 		s.Align(s.Center),
 		s.Gap(12),
+		s.Wrap(true),
 	).Children(func() {
 		ui.Box().Style(
 			s.Width(28),
