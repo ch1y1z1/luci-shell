@@ -95,6 +95,13 @@ type App struct {
 	certDismissed  *ui.Signal[bool]
 	certNotAfter   *ui.Signal[string]
 	navTick        *ui.Signal[int]
+
+	// Foreground / network-change hot-swap coordination
+	startedAt     time.Time
+	reprobeMu     sync.Mutex
+	reprobing     bool
+	lastResignAt  time.Time
+	lastReprobeAt time.Time
 }
 
 // NewApp constructs the LuCI Shell UI controller around store.
@@ -133,11 +140,26 @@ func NewApp(store *core.ConfigStore) *App {
 		certDismissed:  ui.NewSignal(false),
 		certNotAfter:   ui.NewSignal(""),
 		navTick:        ui.NewSignal(0),
+		startedAt:      time.Now(),
 	}
 }
 
 // Run starts the MyGo application with a single SurfaceWindow (Spec §3 & §6.1).
 func (a *App) Run() error {
+	mygo.App.OnDidResignActive(func() {
+		a.reprobeMu.Lock()
+		a.lastResignAt = time.Now()
+		a.reprobeMu.Unlock()
+	})
+	mygo.App.OnDidBecomeActive(func() {
+		a.onAppResumed()
+	})
+	mygo.Network.OnChanged(func(st mygo.NetworkStatus) {
+		if st.Online {
+			a.onNetworkOnline()
+		}
+	})
+
 	mygo.App.WhenReady(func() {
 		a.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     "LuCI Shell",
@@ -237,6 +259,144 @@ func (a *App) handleBack() {
 		a.cancelProbe()
 		a.screen.Set(screenList)
 	}
+}
+
+func (a *App) onAppResumed() {
+	// Skip the initial startup activation fired right as the window opens.
+	if time.Since(a.startedAt) < 1500*time.Millisecond {
+		return
+	}
+	a.reprobeMu.Lock()
+	away := time.Since(a.lastResignAt)
+	hadResign := !a.lastResignAt.IsZero()
+	a.reprobeMu.Unlock()
+
+	// Ignore brief focus flickers (< 1.5s, e.g. pulling down notification shade slightly).
+	if hadResign && away < 1500*time.Millisecond {
+		return
+	}
+
+	a.postUI(func() {
+		switch a.screen.Peek() {
+		case screenLuCI:
+			a.triggerReprobe("foreground", false)
+		case screenList:
+			// If the user previously saw "暂不可达", switched Wi-Fi/VPN, and returned,
+			// automatically retry connecting to that device once.
+			if a.failedKind.Peek() == failKindProbe {
+				if id := a.failedDevID.Peek(); id != "" {
+					if dev, ok := a.store.GetDevice(id); ok {
+						a.connectDevice(dev)
+					}
+				}
+			}
+		}
+	})
+}
+
+func (a *App) onNetworkOnline() {
+	if time.Since(a.startedAt) < 1500*time.Millisecond {
+		return
+	}
+	a.postUI(func() {
+		switch a.screen.Peek() {
+		case screenLuCI:
+			a.triggerReprobe("network", true)
+		case screenList:
+			if a.failedKind.Peek() == failKindProbe {
+				if id := a.failedDevID.Peek(); id != "" {
+					if dev, ok := a.store.GetDevice(id); ok {
+						a.connectDevice(dev)
+					}
+				}
+			}
+		}
+	})
+}
+
+// triggerReprobe silently probes all ordered IPv4 endpoints for the active Layer 2
+// device and hot-swaps SessionProxy's upstream in place if a better or newly
+// reachable endpoint wins — without reloading or tearing down the WebView.
+func (a *App) triggerReprobe(reason string, force bool) {
+	if a.screen.Peek() != screenLuCI || a.activeProxy == nil {
+		return
+	}
+	gen := a.sessionGen.Load()
+	proxy := a.activeProxy
+	dev := a.activeDevice.Peek()
+	if dev.ID == "" || len(dev.Endpoints) == 0 {
+		return
+	}
+
+	a.reprobeMu.Lock()
+	if a.reprobing {
+		a.reprobeMu.Unlock()
+		return
+	}
+	cooldown := 3 * time.Second
+	if reason == "upstream-error" {
+		cooldown = 5 * time.Second
+	}
+	if !force && !a.lastReprobeAt.IsZero() && time.Since(a.lastReprobeAt) < cooldown {
+		a.reprobeMu.Unlock()
+		return
+	}
+	a.reprobing = true
+	a.lastReprobeAt = time.Now()
+	a.reprobeMu.Unlock()
+
+	go func() {
+		defer func() {
+			a.reprobeMu.Lock()
+			a.reprobing = false
+			a.reprobeMu.Unlock()
+		}()
+
+		ctx, cancel := context.WithTimeout(context.Background(), core.DefaultProbeTimeout+500*time.Millisecond)
+		defer cancel()
+
+		summary, err := core.ProbeDevice(ctx, dev, core.ProbeOptions{
+			EndpointTimeout: core.DefaultProbeTimeout,
+			GraceWindow:     core.DefaultGraceWindow,
+		})
+		if a.sessionGen.Load() != gen {
+			return
+		}
+		if err != nil || summary == nil || summary.Selected == nil {
+			if reason == "upstream-error" || reason == "manual" {
+				a.postUI(func() {
+					if a.sessionGen.Load() == gen {
+						a.toast("当前网络下设备暂不可达，切换可用网络后将自动恢复")
+					}
+				})
+			}
+			return
+		}
+
+		winner := *summary.Selected
+		changed, swErr := proxy.SwitchUpstream(winner.Endpoint)
+		if swErr != nil || a.sessionGen.Load() != gen {
+			return
+		}
+
+		rttMs := max(1, winner.Latency.Milliseconds())
+		a.postUI(func() {
+			if a.sessionGen.Load() != gen {
+				return
+			}
+			a.recordHit(dev.ID, winner.Endpoint, rttMs)
+			if winner.Cert != nil && winner.Cert.Expired {
+				a.certExpired.Set(true)
+				a.certNotAfter.Set(winner.Cert.NotAfter.Format("2006-01-02"))
+			}
+			if changed {
+				a.activeEndpoint.Set(winner.Host)
+				a.toast(fmt.Sprintf("网络已切换，反代自动切至 #%d %s (%d ms)", winner.Index+1, winner.Host, rttMs))
+			} else if reason == "manual" {
+				a.toast(fmt.Sprintf("当前 #%d %s 已是最优可达入口 (%d ms)", winner.Index+1, winner.Host, rttMs))
+			}
+		})
+	}()
 }
 
 func (a *App) cancelProbe() {
@@ -1139,6 +1299,14 @@ func (a *App) connectDevice(dev core.Device) {
 					a.certNotAfter.Set(info.NotAfter.Format("2006-01-02"))
 				})
 			},
+			OnUpstreamError: func(string, error) {
+				a.postUI(func() {
+					if a.sessionGen.Load() != gen {
+						return
+					}
+					a.triggerReprobe("upstream-error", false)
+				})
+			},
 		})
 		if err != nil {
 			if a.sessionGen.Load() != gen {
@@ -1402,14 +1570,19 @@ func (a *App) viewProbing() {
 // Layer 2: LuCI WebView + Ultra-Slim Top Switcher Capsule (Doop Frame 05)
 // ============================================================================
 
+type capsuleVM struct {
+	Key     string
+	Label   string
+	Compact bool
+}
+
 func (a *App) viewLuCI() {
 	c := ui.Current()
 	size := c.Size()
 	isWide := func() bool { return size.Get().Width >= wideBreakpoint }
-	dev := a.activeDevice.Get()
-	ep := a.activeEndpoint.Get()
 
 	buildSwitcherMenu := func(m *ui.Menu) {
+		dev := a.activeDevice.Peek()
 		for _, d := range a.devices.Peek() {
 			target := d
 			prefix := "  "
@@ -1423,6 +1596,9 @@ func (a *App) viewLuCI() {
 			})
 		}
 		m.Separator()
+		m.Item("重新探测最优入口").OnClick(func() {
+			a.triggerReprobe("manual", true)
+		})
 		m.Item("返回设备列表与配置").OnClick(func() {
 			a.teardownSession()
 			a.screen.Set(screenList)
@@ -1461,38 +1637,52 @@ func (a *App) viewLuCI() {
 			})
 		})
 
-		// Center/Right: Signature dark switching capsule.
-		// PopoverMenuButton already renders a native chevron via dropArrow(c), so no manual "▾".
-		ui.Show(isWide, func() {
-			capsuleLabel := fmt.Sprintf("SPKI %s · %s", dev.Name, ep)
-			if a.certExpired.Get() {
-				capsuleLabel = fmt.Sprintf("! %s · %s", dev.Name, ep)
+		// Center/Right: Reactive dark switching capsule.
+		// Scoped to a 1-item ui.For so upstream IP hot-swaps update the capsule
+		// instantaneously without rebuilding or reloading the WebView below.
+		// PopoverMenuButton already renders a native chevron via dropArrow(c).
+		ui.For(func() []capsuleVM {
+			dev := a.activeDevice.Get()
+			ep := a.activeEndpoint.Get()
+			exp := a.certExpired.Get()
+			wide := isWide()
+			var label string
+			if exp {
+				label = fmt.Sprintf("! %s · %s", dev.Name, ep)
+			} else if wide {
+				label = fmt.Sprintf("SPKI %s · %s", dev.Name, ep)
+			} else {
+				label = fmt.Sprintf("%s · %s", dev.Name, ep)
 			}
-			ui.PopoverMenuButton(capsuleLabel, buildSwitcherMenu).Style(
-				s.Height(26),
-				s.Padding(0, 12),
-				s.Radius(999),
-				s.Background(colDarkSurface),
-				s.TextColor(colDarkInk),
-				s.FontSize(12),
-				s.FontWeight(s.Semibold),
-			)
-		}, func() {
-			capsuleLabel := fmt.Sprintf("%s · %s", dev.Name, ep)
-			if a.certExpired.Get() {
-				capsuleLabel = fmt.Sprintf("! %s · %s", dev.Name, ep)
+			return []capsuleVM{{
+				Key:     fmt.Sprintf("%t|%s", wide, label),
+				Label:   label,
+				Compact: !wide,
+			}}
+		}, func(vm capsuleVM) string { return vm.Key }, func(vm capsuleVM) {
+			if !vm.Compact {
+				ui.PopoverMenuButton(vm.Label, buildSwitcherMenu).Style(
+					s.Height(26),
+					s.Padding(0, 12),
+					s.Radius(999),
+					s.Background(colDarkSurface),
+					s.TextColor(colDarkInk),
+					s.FontSize(12),
+					s.FontWeight(s.Semibold),
+				)
+			} else {
+				ui.PopoverMenuButton(vm.Label, buildSwitcherMenu).Style(
+					s.Height(26),
+					s.Padding(0, 10),
+					s.Radius(999),
+					s.Background(colDarkSurface),
+					s.TextColor(colDarkInk),
+					s.FontSize(11.5),
+					s.FontWeight(s.Semibold),
+					s.MinWidth(0),
+					s.Shrink(1),
+				)
 			}
-			ui.PopoverMenuButton(capsuleLabel, buildSwitcherMenu).Style(
-				s.Height(26),
-				s.Padding(0, 10),
-				s.Radius(999),
-				s.Background(colDarkSurface),
-				s.TextColor(colDarkInk),
-				s.FontSize(11.5),
-				s.FontWeight(s.Semibold),
-				s.MinWidth(0),
-				s.Shrink(1),
-			)
 		})
 
 		// Right: Local loopback info (shown only on wide desktop/landscape widths)

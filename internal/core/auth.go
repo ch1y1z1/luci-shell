@@ -85,6 +85,40 @@ func (a *Authenticator) Jar() *cookiejar.Jar {
 	return a.jar
 }
 
+// ExportAuthCookies snapshots the current upstream sysauth* cookies so they can
+// be migrated when hot-swapping to another verified endpoint of the same router.
+func (a *Authenticator) ExportAuthCookies() []*http.Cookie {
+	jar := a.Jar()
+	if jar == nil {
+		return nil
+	}
+	var out []*http.Cookie
+	for _, c := range jar.Cookies(a.luciURL) {
+		if isUpstreamAuthCookie(c.Name) && c.Value != "" {
+			cp := *c
+			cp.Domain = ""
+			cp.Path = "/cgi-bin/luci/"
+			cp.Secure = true
+			cp.HttpOnly = true
+			out = append(out, &cp)
+		}
+	}
+	return out
+}
+
+// ImportAuthCookies seeds upstream sysauth* cookies into this authenticator's jar
+// scoped to its pinned LuCI endpoint URL.
+func (a *Authenticator) ImportAuthCookies(cookies []*http.Cookie) {
+	if len(cookies) == 0 {
+		return
+	}
+	jar := a.Jar()
+	if jar == nil {
+		return
+	}
+	jar.SetCookies(a.luciURL, cookies)
+}
+
 // CurrentAuthCookie returns the active sysauth* cookie value (or empty string)
 // to allow concurrent 403 callers to detect an already-completed refresh.
 func (a *Authenticator) CurrentAuthCookie() string {

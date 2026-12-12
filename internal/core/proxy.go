@@ -77,17 +77,29 @@ type SessionCallbacks struct {
 	OnAuthFailed       func(err *AuthFailedError)
 	OnWriteNotReplayed func(path string)
 	OnCertWarning      func(info CertInfo)
+	OnUpstreamError    func(endpoint string, err error)
+}
+
+type upstreamTarget struct {
+	url  *url.URL
+	rt   *PinnedRoundTripper
+	auth *Authenticator
 }
 
 // SessionProxy binds 127.0.0.1:0 and reverse-proxies a single active, SPKI-verified
 // OpenWrt LuCI upstream with strict local origin & cookie boundaries (Spec §3.2).
+// Its upstream endpoint can be hot-swapped in place via SwitchUpstream when the
+// client changes networks (e.g. LAN <-> Tailscale <-> EasyTier) without breaking
+// the WebView or changing the local loopback port.
 type SessionProxy struct {
 	gen      uint64
 	device   Device
-	upstream *url.URL
-	rt       *PinnedRoundTripper
-	auth     *Authenticator
+	password string
 	cb       SessionCallbacks
+
+	switchMu sync.Mutex
+	target   atomic.Pointer[upstreamTarget]
+	certOnce sync.Once
 
 	listener net.Listener
 	server   *http.Server
@@ -116,60 +128,41 @@ func StartSessionProxy(
 	password string,
 	cb SessionCallbacks,
 ) (*SessionProxy, error) {
-	normEP, err := NormalizeEndpoint(endpoint)
-	if err != nil {
-		return nil, err
-	}
-	upURL, err := url.Parse(normEP)
-	if err != nil {
-		return nil, err
-	}
-
-	var certOnce sync.Once
-	rt, err := NewPinnedTransport(normEP, dev.SPKISHA256, func(ci CertInfo) {
-		if ci.Expired && cb.OnCertWarning != nil {
-			certOnce.Do(func() { cb.OnCertWarning(ci) })
-		}
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	auth, err := NewAuthenticator(dev, normEP, password, rt)
-	if err != nil {
-		rt.CloseIdleConnections()
-		return nil, err
-	}
-
-	// Execute initial single-attempt login BEFORE exposing the loopback proxy.
-	if err := auth.EnsureLogin(parentCtx, ""); err != nil {
-		rt.CloseIdleConnections()
-		return nil, err
-	}
-
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		rt.CloseIdleConnections()
-		return nil, fmt.Errorf("bind loopback proxy: %w", err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-
 	ctx, cancel := context.WithCancel(context.Background())
 	sp := &SessionProxy{
 		gen:          gen,
 		device:       dev,
-		upstream:     upURL,
-		rt:           rt,
-		auth:         auth,
+		password:     password,
 		cb:           cb,
-		listener:     ln,
-		port:         port,
 		localKey:     randomHex(32),
 		bootNonce:    randomHex(32),
 		bootDeadline: time.Now().Add(BootstrapTTL),
 		ctx:          ctx,
 		cancel:       cancel,
 	}
+
+	tgt, err := sp.buildTarget(endpoint, nil)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+
+	// Execute initial single-attempt login BEFORE exposing the loopback proxy.
+	if err := tgt.auth.EnsureLogin(parentCtx, ""); err != nil {
+		tgt.rt.CloseIdleConnections()
+		cancel()
+		return nil, err
+	}
+	sp.target.Store(tgt)
+
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		tgt.rt.CloseIdleConnections()
+		cancel()
+		return nil, fmt.Errorf("bind loopback proxy: %w", err)
+	}
+	sp.listener = ln
+	sp.port = ln.Addr().(*net.TCPAddr).Port
 
 	sp.server = &http.Server{
 		Handler:           sp,
@@ -183,10 +176,98 @@ func StartSessionProxy(
 	return sp, nil
 }
 
+func (p *SessionProxy) buildTarget(endpoint string, seedCookies []*http.Cookie) (*upstreamTarget, error) {
+	normEP, err := NormalizeEndpoint(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	upURL, err := url.Parse(normEP)
+	if err != nil {
+		return nil, err
+	}
+
+	rt, err := NewPinnedTransport(normEP, p.device.SPKISHA256, func(ci CertInfo) {
+		if ci.Expired && p.cb.OnCertWarning != nil {
+			p.certOnce.Do(func() { p.cb.OnCertWarning(ci) })
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	auth, err := NewAuthenticator(p.device, normEP, p.password, rt)
+	if err != nil {
+		rt.CloseIdleConnections()
+		return nil, err
+	}
+	if len(seedCookies) > 0 {
+		auth.ImportAuthCookies(seedCookies)
+	}
+
+	return &upstreamTarget{
+		url:  upURL,
+		rt:   rt,
+		auth: auth,
+	}, nil
+}
+
 func (p *SessionProxy) Generation() uint64   { return p.gen }
 func (p *SessionProxy) Device() Device       { return p.device }
-func (p *SessionProxy) UpstreamURL() string  { return p.upstream.String() }
-func (p *SessionProxy) UpstreamHost() string { return EndpointHostPort(p.upstream.String()) }
+func (p *SessionProxy) UpstreamURL() string {
+	if tgt := p.target.Load(); tgt != nil {
+		return tgt.url.String()
+	}
+	return ""
+}
+func (p *SessionProxy) UpstreamHost() string { return EndpointHostPort(p.UpstreamURL()) }
+
+// SwitchUpstream hot-swaps the SPKI-pinned upstream target to newEndpoint in place
+// while preserving the local loopback listener, local session cookie, and migrated
+// upstream sysauth cookie. When newEndpoint matches the active endpoint, stale
+// idle sockets are still flushed so resumed connections recover cleanly.
+func (p *SessionProxy) SwitchUpstream(newEndpoint string) (bool, error) {
+	if p.closed.Load() {
+		return false, errors.New("session closed")
+	}
+	normEP, err := NormalizeEndpoint(newEndpoint)
+	if err != nil {
+		return false, err
+	}
+
+	p.switchMu.Lock()
+	defer p.switchMu.Unlock()
+
+	if p.closed.Load() {
+		return false, errors.New("session closed")
+	}
+	old := p.target.Load()
+	if old != nil && strings.EqualFold(old.url.String(), normEP) {
+		old.rt.CloseIdleConnections()
+		return false, nil
+	}
+
+	var seed []*http.Cookie
+	if old != nil {
+		seed = old.auth.ExportAuthCookies()
+	}
+	next, err := p.buildTarget(normEP, seed)
+	if err != nil {
+		return false, err
+	}
+	p.target.Store(next)
+	if old != nil {
+		old.rt.CloseIdleConnections()
+	}
+	return true, nil
+}
+
+// FlushIdleConnections drops cached keep-alive TCP sockets on the active upstream
+// transport (useful after mobile/laptop sleep or network switches).
+func (p *SessionProxy) FlushIdleConnections() {
+	if tgt := p.target.Load(); tgt != nil {
+		tgt.rt.CloseIdleConnections()
+	}
+}
 func (p *SessionProxy) Port() int            { return p.port }
 func (p *SessionProxy) LocalOrigin() string  { return fmt.Sprintf("http://127.0.0.1:%d", p.port) }
 func (p *SessionProxy) LocalHost() string    { return fmt.Sprintf("127.0.0.1:%d", p.port) }
@@ -219,7 +300,9 @@ func (p *SessionProxy) Close() error {
 	defer cancel()
 	err := p.server.Shutdown(shutdownCtx)
 	_ = p.listener.Close()
-	p.rt.CloseIdleConnections()
+	if tgt := p.target.Load(); tgt != nil {
+		tgt.rt.CloseIdleConnections()
+	}
 	return err
 }
 
@@ -311,12 +394,23 @@ func (p *SessionProxy) proxyRequest(w http.ResponseWriter, r *http.Request, isRe
 		}
 	}()
 
-	prevToken := p.auth.CurrentAuthCookie()
-	resp, err := p.forwardOnce(reqCtx, r, r.Body)
+	tgt := p.target.Load()
+	if tgt == nil {
+		http.Error(w, "session unavailable", http.StatusServiceUnavailable)
+		return
+	}
+
+	prevToken := tgt.auth.CurrentAuthCookie()
+	resp, err := p.forwardOnce(reqCtx, tgt, r, r.Body)
 	if err != nil {
 		if p.closed.Load() {
 			http.Error(w, "session closed", http.StatusServiceUnavailable)
 			return
+		}
+		// Notify controller to silently re-probe & hot-swap upstream if the network changed.
+		if p.cb.OnUpstreamError != nil && !errors.Is(r.Context().Err(), context.Canceled) {
+			ep := tgt.url.String()
+			go p.cb.OnUpstreamError(ep, err)
 		}
 		http.Error(w, "upstream error: "+err.Error(), http.StatusBadGateway)
 		return
@@ -328,14 +422,14 @@ func (p *SessionProxy) proxyRequest(w http.ResponseWriter, r *http.Request, isRe
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		_ = resp.Body.Close()
 
-		loginErr := p.auth.EnsureLogin(reqCtx, prevToken)
+		loginErr := tgt.auth.EnsureLogin(reqCtx, prevToken)
 		if loginErr != nil {
 			var af *AuthFailedError
 			if !errors.As(loginErr, &af) {
 				af = &AuthFailedError{
 					DeviceID:   p.device.ID,
 					DeviceName: p.device.Name,
-					Endpoint:   p.upstream.String(),
+					Endpoint:   tgt.url.String(),
 					Reason:     loginErr.Error(),
 					Err:        loginErr,
 				}
@@ -360,8 +454,12 @@ func (p *SessionProxy) proxyRequest(w http.ResponseWriter, r *http.Request, isRe
 			return
 		}
 
-		resp, err = p.forwardOnce(reqCtx, r, nil)
+		resp, err = p.forwardOnce(reqCtx, tgt, r, nil)
 		if err != nil {
+			if p.cb.OnUpstreamError != nil && !errors.Is(r.Context().Err(), context.Canceled) {
+				ep := tgt.url.String()
+				go p.cb.OnUpstreamError(ep, err)
+			}
 			http.Error(w, "upstream replay error: "+err.Error(), http.StatusBadGateway)
 			return
 		}
@@ -369,15 +467,15 @@ func (p *SessionProxy) proxyRequest(w http.ResponseWriter, r *http.Request, isRe
 	defer resp.Body.Close()
 
 	// Absorb any upstream Set-Cookie into Go CookieJar and strip sysauth* from browser response.
-	p.absorbAndCopyHeaders(w, resp)
+	p.absorbAndCopyHeaders(w, tgt, resp)
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
 }
 
-func (p *SessionProxy) forwardOnce(ctx context.Context, r *http.Request, body io.Reader) (*http.Response, error) {
+func (p *SessionProxy) forwardOnce(ctx context.Context, tgt *upstreamTarget, r *http.Request, body io.Reader) (*http.Response, error) {
 	target := &url.URL{
-		Scheme:   p.upstream.Scheme,
-		Host:     p.upstream.Host,
+		Scheme:   tgt.url.Scheme,
+		Host:     tgt.url.Host,
 		Path:     r.URL.Path,
 		RawPath:  r.URL.RawPath,
 		RawQuery: r.URL.RawQuery,
@@ -392,11 +490,11 @@ func (p *SessionProxy) forwardOnce(ctx context.Context, r *http.Request, body io
 	}
 
 	copyRequestHeaders(outReq.Header, r.Header)
-	outReq.Host = p.upstream.Host
-	outReq.Header.Set("Host", p.upstream.Host)
+	outReq.Host = tgt.url.Host
+	outReq.Header.Set("Host", tgt.url.Host)
 
 	// Rewrite Origin and Referer from verified local origin to verified upstream origin.
-	upOrigin := p.upstream.Scheme + "://" + p.upstream.Host
+	upOrigin := tgt.url.Scheme + "://" + tgt.url.Host
 	if orig := strings.TrimSpace(r.Header.Get("Origin")); orig == p.LocalOrigin() {
 		outReq.Header.Set("Origin", upOrigin)
 	} else {
@@ -405,8 +503,8 @@ func (p *SessionProxy) forwardOnce(ctx context.Context, r *http.Request, body io
 	if ref := strings.TrimSpace(r.Header.Get("Referer")); ref != "" {
 		if ru, err := url.Parse(ref); err == nil &&
 			strings.EqualFold(ru.Scheme, "http") && ru.Host == p.LocalHost() {
-			ru.Scheme = p.upstream.Scheme
-			ru.Host = p.upstream.Host
+			ru.Scheme = tgt.url.Scheme
+			ru.Host = tgt.url.Host
 			outReq.Header.Set("Referer", ru.String())
 		} else {
 			outReq.Header.Del("Referer")
@@ -415,17 +513,17 @@ func (p *SessionProxy) forwardOnce(ctx context.Context, r *http.Request, body io
 
 	// Strip all browser cookies and attach upstream cookies strictly from Go CookieJar.
 	outReq.Header.Del("Cookie")
-	if jar := p.auth.Jar(); jar != nil {
+	if jar := tgt.auth.Jar(); jar != nil {
 		for _, c := range jar.Cookies(target) {
 			outReq.AddCookie(c)
 		}
 	}
 
-	resp, err := p.rt.RoundTrip(outReq)
+	resp, err := tgt.rt.RoundTrip(outReq)
 	if err != nil {
 		return nil, err
 	}
-	if jar := p.auth.Jar(); jar != nil {
+	if jar := tgt.auth.Jar(); jar != nil {
 		if cookies := resp.Cookies(); len(cookies) > 0 {
 			jar.SetCookies(target, cookies)
 		}
@@ -433,7 +531,7 @@ func (p *SessionProxy) forwardOnce(ctx context.Context, r *http.Request, body io
 	return resp, nil
 }
 
-func (p *SessionProxy) absorbAndCopyHeaders(w http.ResponseWriter, resp *http.Response) {
+func (p *SessionProxy) absorbAndCopyHeaders(w http.ResponseWriter, tgt *upstreamTarget, resp *http.Response) {
 	dst := w.Header()
 	for k, vals := range resp.Header {
 		if isHopByHopHeader(k) ||
@@ -445,7 +543,7 @@ func (p *SessionProxy) absorbAndCopyHeaders(w http.ResponseWriter, resp *http.Re
 			continue
 		}
 		if strings.EqualFold(k, "Location") && len(vals) > 0 {
-			rewritten := p.rewriteLocation(vals[0])
+			rewritten := p.rewriteLocation(tgt, vals[0])
 			if rewritten != "" {
 				dst.Set("Location", rewritten)
 			}
@@ -473,7 +571,7 @@ func (p *SessionProxy) absorbAndCopyHeaders(w http.ResponseWriter, resp *http.Re
 	}
 }
 
-func (p *SessionProxy) rewriteLocation(loc string) string {
+func (p *SessionProxy) rewriteLocation(tgt *upstreamTarget, loc string) string {
 	loc = strings.TrimSpace(loc)
 	if loc == "" {
 		return ""
@@ -487,16 +585,16 @@ func (p *SessionProxy) rewriteLocation(loc string) string {
 		return ""
 	}
 	if u.Scheme == "" && strings.HasPrefix(loc, "//") {
-		u.Scheme = p.upstream.Scheme
+		u.Scheme = tgt.url.Scheme
 	}
 	// Same-origin upstream redirect -> rewrite back to local loopback origin.
-	if strings.EqualFold(u.Scheme, p.upstream.Scheme) && strings.EqualFold(u.Host, p.upstream.Host) {
+	if strings.EqualFold(u.Scheme, tgt.url.Scheme) && strings.EqualFold(u.Host, tgt.url.Host) {
 		u.Scheme = "http"
 		u.Host = p.LocalHost()
 		return u.String()
 	}
 	// Also handle uhttpd redirect omitting default :443.
-	if strings.EqualFold(u.Scheme, "https") && u.Port() == "" && strings.EqualFold(u.Hostname(), p.upstream.Hostname()) && p.upstream.Port() == "443" {
+	if strings.EqualFold(u.Scheme, "https") && u.Port() == "" && strings.EqualFold(u.Hostname(), tgt.url.Hostname()) && tgt.url.Port() == "443" {
 		u.Scheme = "http"
 		u.Host = p.LocalHost()
 		return u.String()

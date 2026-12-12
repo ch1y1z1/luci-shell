@@ -477,6 +477,103 @@ func TestSessionProxyBoundariesExpiryAndNoWriteReplay(t *testing.T) {
 	}
 }
 
+func TestSessionProxyUpstreamHotSwap(t *testing.T) {
+	// Two endpoints of the SAME physical router (identical TLS key/SPKI & shared LuCI session).
+	ep1 := newMockLuCIServer(t, "s3cr3t", false, 0)
+	ep2Srv := httptest.NewUnstartedServer(http.HandlerFunc(ep1.serveHTTP))
+	ep2Srv.TLS = ep1.server.TLS
+	ep2Srv.StartTLS()
+	t.Cleanup(ep2Srv.Close)
+
+	dev := Device{
+		ID:         "u30-air",
+		Name:       "ZTE U30 Air",
+		Endpoints:  []string{ep1.server.URL, ep2Srv.URL},
+		Username:   "root",
+		SPKISHA256: ep1.spki,
+	}
+
+	errCh := make(chan string, 4)
+	proxy, err := StartSessionProxy(context.Background(), 1, dev, ep1.server.URL, "s3cr3t", SessionCallbacks{
+		OnUpstreamError: func(ep string, err error) {
+			select {
+			case errCh <- ep:
+			default:
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("start session proxy: %v", err)
+	}
+	defer proxy.Close()
+
+	client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	localCookie := &http.Cookie{Name: LocalSessionCookieName, Value: proxy.SessionCookieValue()}
+
+	// 1. Verify initial request succeeds via ep1.
+	req, _ := http.NewRequest(http.MethodGet, proxy.LocalOrigin()+"/cgi-bin/luci/admin/status/overview", nil)
+	req.AddCookie(localCookie)
+	resp, err := client.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("initial request via ep1 failed: resp=%v err=%v", resp, err)
+	}
+	resp.Body.Close()
+
+	// 2. Simulate network loss on ep1 -> proxy returns 502 and fires OnUpstreamError.
+	ep1.server.Close()
+	req, _ = http.NewRequest(http.MethodGet, proxy.LocalOrigin()+"/cgi-bin/luci/admin/status/overview", nil)
+	req.AddCookie(localCookie)
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("request after ep1 down failed locally: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("expected 502 after ep1 closed, got %d", resp.StatusCode)
+	}
+	select {
+	case failedEP := <-errCh:
+		if failedEP != ep1.server.URL {
+			t.Fatalf("expected OnUpstreamError for %s, got %s", ep1.server.URL, failedEP)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("expected OnUpstreamError callback after upstream failure")
+	}
+
+	// 3. Hot-swap upstream in place to ep2 WITHOUT recreating proxy or changing local port/cookie.
+	origPort := proxy.Port()
+	changed, err := proxy.SwitchUpstream(ep2Srv.URL)
+	if err != nil || !changed {
+		t.Fatalf("SwitchUpstream(ep2) = changed:%v err:%v", changed, err)
+	}
+	if proxy.Port() != origPort {
+		t.Fatalf("local port must stay unchanged during hot-swap: got %d want %d", proxy.Port(), origPort)
+	}
+	if ep1.loginAttempts.Load() != 1 {
+		t.Fatalf("expected session cookie migration without extra login POST, loginAttempts=%d", ep1.loginAttempts.Load())
+	}
+
+	// 4. Same local cookie + same loopback URL now seamlessly hits ep2 with ZERO re-login!
+	req, _ = http.NewRequest(http.MethodGet, proxy.LocalOrigin()+"/cgi-bin/luci/admin/status/overview", nil)
+	req.AddCookie(localCookie)
+	resp, err = client.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("request after hot-swap to ep2 failed: resp=%v err=%v", resp, err)
+	}
+	resp.Body.Close()
+	if ep1.loginAttempts.Load() != 1 {
+		t.Fatalf("expected migrated sysauth cookie to work on ep2 without re-login, got %d logins", ep1.loginAttempts.Load())
+	}
+
+	// 5. Switching to same endpoint returns changed=false.
+	changed, err = proxy.SwitchUpstream(ep2Srv.URL)
+	if err != nil || changed {
+		t.Fatalf("SwitchUpstream(same) = changed:%v err:%v, want false, nil", changed, err)
+	}
+}
+
 func TestLiveProbeFromEnv(t *testing.T) {
 	rawEPs := strings.TrimSpace(os.Getenv("LUCI_LIVE_ENDPOINTS"))
 	spki := strings.TrimSpace(os.Getenv("LUCI_LIVE_SPKI"))

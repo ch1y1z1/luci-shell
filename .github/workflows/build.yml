@@ -64,10 +64,54 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools platforms;android-36 ndk;27.1.12297006 cmake;3.22.1
+      - name: Configure Android signing and monotonic versionCode
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          KS_PATH=""
+          ALIAS="${ANDROID_KEY_ALIAS:-luci-shell}"
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD}" ]; then
+            KS_PATH="${RUNNER_TEMP}/luci-shell-release.p12"
+            printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${KS_PATH}"
+            chmod 600 "${KS_PATH}"
+            keytool -list -keystore "${KS_PATH}" -storepass "${ANDROID_KEYSTORE_PASSWORD}" -alias "${ALIAS}"
+            echo "MYGO_ANDROID_KEYSTORE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}" >> "${GITHUB_ENV}"
+            echo "MYGO_ANDROID_KEY_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}" >> "${GITHUB_ENV}"
+            echo "Configured fixed release keystore (alias=${ALIAS})."
+          else
+            echo "No release keystore secret configured; falling back to debug signing."
+          fi
+          python3 - "${KS_PATH}" "${ALIAS}" "${RUN_NUMBER}" <<'PY'
+          import json, sys
+          ks_path, alias, run_num = sys.argv[1], sys.argv[2], int(sys.argv[3])
+          with open("mygo.json", "r", encoding="utf-8") as f:
+              cfg = json.load(f)
+          android = cfg.setdefault("android", {})
+          android["versionCode"] = 10000 + run_num
+          if ks_path:
+              android["keystore"] = ks_path
+              android["keyAlias"] = alias
+          with open("mygo.json", "w", encoding="utf-8") as f:
+              json.dump(cfg, f, indent=2)
+              f.write("\n")
+          print(f"Updated mygo.json: versionCode={android['versionCode']}, releaseSigning={bool(ks_path)}")
+          PY
       - name: Build Android arm64 APK
         run: go run github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION} build -platform android/arm64
-      - name: List Android artifacts
-        run: ls -lh dist/android/
+      - name: Verify APK signature & list artifacts
+        run: |
+          ls -lh dist/android/
+          APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "${APKSIGNER}" ]; then
+            "${APKSIGNER}" verify --print-certs dist/android/*.apk
+          fi
+      - name: Cleanup temporary keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/luci-shell-release.p12"
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
