@@ -2,10 +2,23 @@
   "name": "LuCI Shell",
   "slug": "luci-shell",
   "identifier": "dev.ch1y1z1.lucishell",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "icon": "resources/icon.png",
   "resourcesExclude": ["icon.png", "icon-android-fg.png"],
   "main": "./cmd/luci-shell",
+  "ios": {
+    "minimumSystemVersion": "17.0",
+    "distribution": "unsigned",
+    "launchScreen": {
+      "background": "#F3F5F8"
+    },
+    "infoPlist": {
+      "NSAppTransportSecurity": {
+        "NSAllowsLocalNetworking": true
+      },
+      "NSLocalNetworkUsageDescription": "用于探测并连接局域网内的 OpenWrt 路由器。"
+    }
+  },
   "android": {
     "cleartextLocalhost": true,
     "adaptiveIcon": {

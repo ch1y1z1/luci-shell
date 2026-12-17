@@ -6,19 +6,78 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: '创建或更新 GitHub Release 并附带全平台产物'
+        type: boolean
+        default: false
+      release_tag:
+        description: '可选发布版本号标签（如 v1.1.0，留空则读取 mygo.json）'
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 env:
-  MYGO_VERSION: v1.0.0-beta.11.0.20261211140606-28f230243a84
+  MYGO_VERSION: v1.0.0-beta.13.0.20261217075801-3ce7698fcf14
 
 jobs:
   test:
     name: Go Vet & Race Tests
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+      should_release: ${{ steps.meta.outputs.should_release }}
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve version & release metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_FULL: ${{ github.ref }}
+          RUN_NUMBER: ${{ github.run_number }}
+          INPUT_PUBLISH: ${{ inputs.publish_release }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+
+          with open("mygo.json", "r", encoding="utf-8") as f:
+              cfg = json.load(f)
+
+          event = os.environ["EVENT_NAME"]
+          ref_full = os.environ["REF_FULL"]
+          ref_name = os.environ["REF_NAME"]
+          run_number = os.environ["RUN_NUMBER"]
+          input_publish = os.environ.get("INPUT_PUBLISH", "").lower() == "true"
+          input_tag = os.environ.get("INPUT_TAG", "").strip()
+
+          should_release = False
+          if ref_full.startswith("refs/tags/v"):
+              version = ref_name.lstrip("v")
+              should_release = True
+          elif event == "workflow_dispatch" and input_publish:
+              version = input_tag.lstrip("v") if input_tag else cfg["version"].lstrip("v")
+              should_release = True
+          else:
+              version = cfg["version"].lstrip("v")
+
+          if not re.match(r"^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$", version):
+              raise SystemExit(f"Invalid semantic version: {version!r}")
+
+          tag = f"v{version}"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"version={version}\n")
+              out.write(f"tag={tag}\n")
+              out.write(f"build_number={run_number}\n")
+              out.write(f"should_release={'true' if should_release else 'false'}\n")
+
+          print(f"Resolved version={version}, tag={tag}, build_number={run_number}, should_release={should_release}")
+          PY
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -36,6 +95,19 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - name: Sync version into mygo.json
+        env:
+          APP_VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          with open("mygo.json", "r", encoding="utf-8") as f:
+              cfg = json.load(f)
+          cfg["version"] = os.environ["APP_VERSION"]
+          with open("mygo.json", "w", encoding="utf-8") as f:
+              json.dump(cfg, f, indent=2, ensure_ascii=False)
+              f.write("\n")
+          PY
       - name: Build macOS app & DMG
         run: go run github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION} build -platform darwin/arm64
       - name: List macOS artifacts
@@ -45,6 +117,109 @@ jobs:
         with:
           name: luci-shell-macos-arm64
           path: dist/darwin-arm64/
+          if-no-files-found: error
+
+  build-ios:
+    name: Build iOS Unsigned IPA (arm64)
+    runs-on: macos-15
+    needs: test
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Verify Xcode & iOS SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+      - name: Configure iOS version & buildNumber
+        env:
+          APP_VERSION: ${{ needs.test.outputs.version }}
+          BUILD_NUMBER: ${{ needs.test.outputs.build_number }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          with open("mygo.json", "r", encoding="utf-8") as f:
+              cfg = json.load(f)
+          cfg["version"] = os.environ["APP_VERSION"]
+          ios = cfg.setdefault("ios", {})
+          ios["distribution"] = "unsigned"
+          ios["buildNumber"] = os.environ["BUILD_NUMBER"]
+          with open("mygo.json", "w", encoding="utf-8") as f:
+              json.dump(cfg, f, indent=2, ensure_ascii=False)
+              f.write("\n")
+          print(f"Updated mygo.json for iOS: version={cfg['version']}, buildNumber={ios['buildNumber']}, distribution={ios['distribution']}")
+          PY
+      - name: Build iOS unsigned IPA
+        run: go run github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION} build -platform ios
+      - name: Verify IPA bundle & generate release metadata
+        env:
+          APP_VERSION: ${{ needs.test.outputs.version }}
+          BUILD_NUMBER: ${{ needs.test.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          ls -lh dist/ios-arm64/
+          IPA_PATH=$(ls dist/ios-arm64/*.ipa | head -n 1)
+          test -f "${IPA_PATH}"
+          VERIFY_DIR="${RUNNER_TEMP}/ipa-verify"
+          rm -rf "${VERIFY_DIR}"
+          mkdir -p "${VERIFY_DIR}"
+          unzip -q "${IPA_PATH}" -d "${VERIFY_DIR}"
+          APP_DIR=$(find "${VERIFY_DIR}/Payload" -maxdepth 1 -name "*.app" | head -n 1)
+          test -d "${APP_DIR}"
+          test -f "${APP_DIR}/Info.plist"
+          test -f "${APP_DIR}/PrivacyInfo.xcprivacy"
+          test -f "${APP_DIR}/Assets.car"
+          python3 - "${IPA_PATH}" "${APP_DIR}" "${APP_VERSION}" "${BUILD_NUMBER}" <<'PY'
+          import hashlib, json, os, plistlib, subprocess, sys
+
+          ipa_path, app_dir, expected_ver, expected_build = sys.argv[1:5]
+          with open(os.path.join(app_dir, "Info.plist"), "rb") as f:
+              info = plistlib.load(f)
+
+          assert info["CFBundleIdentifier"] == "dev.ch1y1z1.lucishell", info.get("CFBundleIdentifier")
+          assert info["CFBundleShortVersionString"] == expected_ver, info.get("CFBundleShortVersionString")
+          assert str(info["CFBundleVersion"]) == str(expected_build), info.get("CFBundleVersion")
+          ats = info.get("NSAppTransportSecurity", {})
+          assert ats.get("NSAllowsLocalNetworking") is True, ats
+          assert info.get("NSLocalNetworkUsageDescription"), "Missing NSLocalNetworkUsageDescription"
+
+          exe_path = os.path.join(app_dir, info["CFBundleExecutable"])
+          assert os.path.isfile(exe_path), exe_path
+          lipo_out = subprocess.check_output(["lipo", "-info", exe_path], text=True).strip()
+          assert "arm64" in lipo_out, lipo_out
+
+          h = hashlib.sha256()
+          with open(ipa_path, "rb") as f:
+              for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                  h.update(chunk)
+
+          meta = {
+              "bundleIdentifier": info["CFBundleIdentifier"],
+              "name": info.get("CFBundleDisplayName") or info.get("CFBundleName") or "LuCI Shell",
+              "version": info["CFBundleShortVersionString"],
+              "buildNumber": str(info["CFBundleVersion"]),
+              "minOSVersion": str(info.get("MinimumOSVersion", "17.0")),
+              "ipaAsset": os.path.basename(ipa_path),
+              "ipaSize": os.path.getsize(ipa_path),
+              "ipaSha256": h.hexdigest(),
+          }
+          meta_path = os.path.join(os.path.dirname(ipa_path), "ios-metadata.json")
+          with open(meta_path, "w", encoding="utf-8") as f:
+              json.dump(meta, f, indent=2, ensure_ascii=False)
+              f.write("\n")
+          print("Verified IPA:", json.dumps(meta, ensure_ascii=False))
+          print("Binary:", lipo_out)
+          PY
+          rm -rf "${VERIFY_DIR}"
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: luci-shell-ios-arm64-ipa
+          path: |
+            dist/ios-arm64/*.ipa
+            dist/ios-arm64/ios-metadata.json
           if-no-files-found: error
 
   build-android:
@@ -64,8 +239,9 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools platforms;android-36 ndk;27.1.12297006 cmake;3.22.1
-      - name: Configure Android signing and monotonic versionCode
+      - name: Configure Android signing, version, and monotonic versionCode
         env:
+          APP_VERSION: ${{ needs.test.outputs.version }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -85,20 +261,21 @@ jobs:
           else
             echo "No release keystore secret configured; falling back to debug signing."
           fi
-          python3 - "${KS_PATH}" "${ALIAS}" "${RUN_NUMBER}" <<'PY'
+          python3 - "${KS_PATH}" "${ALIAS}" "${RUN_NUMBER}" "${APP_VERSION}" <<'PY'
           import json, sys
-          ks_path, alias, run_num = sys.argv[1], sys.argv[2], int(sys.argv[3])
+          ks_path, alias, run_num, app_ver = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
           with open("mygo.json", "r", encoding="utf-8") as f:
               cfg = json.load(f)
+          cfg["version"] = app_ver
           android = cfg.setdefault("android", {})
           android["versionCode"] = 10000 + run_num
           if ks_path:
               android["keystore"] = ks_path
               android["keyAlias"] = alias
           with open("mygo.json", "w", encoding="utf-8") as f:
-              json.dump(cfg, f, indent=2)
+              json.dump(cfg, f, indent=2, ensure_ascii=False)
               f.write("\n")
-          print(f"Updated mygo.json: versionCode={android['versionCode']}, releaseSigning={bool(ks_path)}")
+          print(f"Updated mygo.json: version={app_ver}, versionCode={android['versionCode']}, releaseSigning={bool(ks_path)}")
           PY
       - name: Build Android arm64 APK
         run: go run github.com/egoist/mygo/cmd/mygo@${MYGO_VERSION} build -platform android/arm64
@@ -118,3 +295,72 @@ jobs:
           name: luci-shell-android-arm64-apk
           path: dist/android/*.apk
           if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    needs: [test, build-macos, build-ios, build-android]
+    if: needs.test.outputs.should_release == 'true'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+      - name: Collect release assets & checksums
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          find release-artifacts -type f \( -name "*.ipa" -o -name "*.apk" -o -name "*.dmg" -o -name "ios-metadata.json" \) -exec cp -v {} release-assets/ \;
+          ls -lh release-assets/
+          test -n "$(ls release-assets/*.ipa 2>/dev/null)"
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          cat release-assets/SHA256SUMS.txt
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.test.outputs.tag }}
+          APP_VERSION: ${{ needs.test.outputs.version }}
+          BUILD_NUMBER: ${{ needs.test.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+          cat > "${NOTES_FILE}" <<EOF
+          ## LuCI Shell ${RELEASE_TAG}
+
+          - **Version**: \`${APP_VERSION}\` (Build \`${BUILD_NUMBER}\`)
+          - **iOS**: Unsigned \`.ipa\` for LiveContainer / SideStore / AltStore (\`dev.ch1y1z1.lucishell\`, iOS 17.0+)
+          - **Android**: \`arm64-v8a\` \`.apk\`
+          - **macOS**: \`arm64\` \`.dmg\`
+
+          LiveContainer Source URL: \`https://ch1y1z1.github.io/livecontainer-source/apps.json\`
+          EOF
+
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" release-assets/* --clobber
+            gh release edit "${RELEASE_TAG}" --title "LuCI Shell ${RELEASE_TAG}" --notes-file "${NOTES_FILE}"
+          else
+            gh release create "${RELEASE_TAG}" release-assets/* \
+              --target "${GITHUB_SHA}" \
+              --title "LuCI Shell ${RELEASE_TAG}" \
+              --notes-file "${NOTES_FILE}"
+          fi
+      - name: Trigger LiveContainer source repository refresh
+        env:
+          DISPATCH_TOKEN: ${{ secrets.SOURCE_REPO_DISPATCH_TOKEN }}
+          RELEASE_TAG: ${{ needs.test.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DISPATCH_TOKEN}" ]; then
+            echo "SOURCE_REPO_DISPATCH_TOKEN is not set; skipping immediate repository_dispatch (livecontainer-source scheduled/manual workflow will sync)."
+            exit 0
+          fi
+          curl -fsSL -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${DISPATCH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/ch1y1z1/livecontainer-source/dispatches" \
+            -d "{\"event_type\":\"release-published\",\"client_payload\":{\"repo\":\"${GITHUB_REPOSITORY}\",\"tag\":\"${RELEASE_TAG}\"}}"
+          echo "Triggered repository_dispatch on ch1y1z1/livecontainer-source for ${RELEASE_TAG}."

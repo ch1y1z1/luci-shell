@@ -496,7 +496,11 @@ func (a *App) viewDeviceList() {
 				ui.Text("L").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colDarkInk))
 			})
 			ui.Text("LuCI Shell").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colInk))
-			ui.Text("v1.0").Style(s.Font(monoFont), s.FontSize(11.5), s.TextColor(colInkMuted))
+			ver := mygo.App.Version()
+			if ver == "" {
+				ver = "1.1.0"
+			}
+			ui.Text("v" + ver).Style(s.Font(monoFont), s.FontSize(11.5), s.TextColor(colInkMuted))
 		})
 		ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
 			ui.Show(isWide, func() {

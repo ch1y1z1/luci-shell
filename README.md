@@ -60,13 +60,24 @@ go run ./cmd/luci-shell
 go build -o ./bin/luci-shell ./cmd/luci-shell
 ```
 
-### Android 打包准备（OPPO Pad Mini 等）
+### Android 与 iOS 打包
 
-项目根目录已内置 [`mygo.json`](mygo.json)（已配置 `"cleartextLocalhost": true`），可使用 `egoist/mygo` CLI 直接构建 Android APK：
+项目根目录已内置 [`mygo.json`](mygo.json)（Android 已配置 `"cleartextLocalhost": true`，iOS 已配置 `"distribution": "unsigned"` 与 `NSAllowsLocalNetworking`），可使用 `egoist/mygo` CLI 直接构建：
 
 ```sh
-go run github.com/egoist/mygo/cmd/mygo@latest build -platform android
+# Android APK (arm64)
+go run github.com/egoist/mygo/cmd/mygo@latest build -platform android/arm64
+
+# iOS 未签名 IPA（需 macOS + Xcode，供 LiveContainer / SideStore 侧载重签）
+go run github.com/egoist/mygo/cmd/mygo@latest build -platform ios
 ```
+
+### LiveContainer / SideStore 订阅源
+
+推送 `v*` 标签或手动发布 GitHub Release 后，可通过聚合源在 iPhone 上直接安装与覆盖更新：
+
+- **Source JSON**：`https://ch1y1z1.github.io/livecontainer-source/apps.json`
+- **一键添加至 LiveContainer**：`livecontainer://source?url=https://ch1y1z1.github.io/livecontainer-source/apps.json`
 
 ## 目录结构
 

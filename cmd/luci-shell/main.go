@@ -11,7 +11,9 @@ import (
 
 func main() {
 	mygo.App.SetName("LuCI Shell")
-	mygo.App.SetVersion("1.0.0")
+	if mygo.App.Version() == "" {
+		mygo.App.SetVersion("1.1.0")
+	}
 
 	dataDir, err := mygo.App.Path(mygo.PathUserData)
 	if err != nil {
